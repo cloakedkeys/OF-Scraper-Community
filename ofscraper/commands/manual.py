@@ -11,6 +11,7 @@ import ofscraper.data.api.paid as paid
 import ofscraper.data.api.profile as profile
 import ofscraper.db.operations as operations
 import ofscraper.managers.manager as manager
+import ofscraper.sites as sites
 import ofscraper.utils.live.screens as progress_utils
 import ofscraper.utils.live.updater as progress_updater
 import ofscraper.utils.of_env.of_env as of_env
@@ -23,6 +24,7 @@ from ofscraper.db.operations_.media import batch_mediainsert
 from ofscraper.main.close.final.final import final_action
 from ofscraper.managers.postcollection import PostCollection
 from ofscraper.scripts.after_download_action_script import after_download_action_script
+from ofscraper.sites.fansly import manual as fansly_manual
 from ofscraper.utils.checkers import check_auth
 from ofscraper.utils.context.run_async import run
 
@@ -37,6 +39,8 @@ def manual_download(urls=None):
         network.check_cdm()
         allow_manual_dupes()
         log = logging.getLogger("shared")
+        if not check_site_urls(urls):
+            return
         check_auth()
 
         url_dicts = process_urls(urls)
@@ -125,10 +129,15 @@ async def process_urls(urls):
         async with manager.Manager.session.aget_ofsession(
             sem_count=of_env.getattr("API_REQ_CHECK_MAX")
         ) as c:
+            if sites.is_fansly():
+                return await fansly_manual.collections(list(url_helper(urls)), c)
             for url in url_helper(urls):
                 progress_updater.activity.update_task(
                     description=post_str_manual.format(url=url), visible=True
                 )
+                if fansly_manual.is_fansly_url(url):
+                    # said by check_site_urls before the auth check
+                    continue
 
                 model_id, post_id, api_type = get_info(url)
                 if not api_type:
@@ -235,6 +244,26 @@ def get_info(url):
 
 
 # --- Helper Functions ---
+
+
+def check_site_urls(urls):
+    """On an OnlyFans run, say how to download each Fansly link given.
+
+    The site isn't switched from the link: a profile belongs to one site, and
+    its auth, database and download folders go with it. False when every
+    link given is a Fansly link, so the run stops before the OnlyFans auth
+    check.
+    """
+    if sites.is_fansly():
+        return True
+    urls = [url for url in url_helper(urls) if url]
+    fansly = [url for url in urls if fansly_manual.is_fansly_url(url)]
+    for url in fansly:
+        log.warning(
+            f"{url} is a Fansly link, but this run is for OnlyFans. Run it with "
+            "--site fansly, or with a Fansly profile (--profile), to download it"
+        )
+    return not urls or len(fansly) < len(urls)
 
 
 def url_helper(urls):
