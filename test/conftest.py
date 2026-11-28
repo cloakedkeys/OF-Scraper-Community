@@ -32,6 +32,7 @@ import cloup  # noqa: E402
 import pytest  # noqa: E402
 
 import ofscraper.main.close.exit_status as exit_status  # noqa: E402
+import ofscraper.utils.of_env as of_env_settings  # noqa: E402
 from ofscraper.utils.args.parse.commands.main import program  # noqa: E402
 
 
@@ -78,6 +79,19 @@ def _reset_exit_status():
         yield
     finally:
         exit_status.reset()
+
+
+@pytest.fixture(autouse=True)
+def _restore_config_cache():
+    # of_env keeps the settings it read, environment values included, until a
+    # forced reload. The first read in a worker happens inside whichever test
+    # asks first; when that test has set a variable (OFSC_DATABASE_URL) with
+    # monkeypatch, the cache keeps its value after the variable is gone, and a
+    # later test in the worker reads it: it picked PostgreSQL and tried a real
+    # server. Put back the cache the test started with (None loads it again).
+    saved = of_env_settings._cached_settings
+    yield
+    of_env_settings._cached_settings = saved
 
 
 @pytest.fixture(autouse=True)
