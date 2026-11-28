@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import copy
 import json
+import logging
 import pathlib
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -264,10 +265,22 @@ def test_many_links_are_asked_for_in_batches():
 # ------------------------------------------------------------------ the command
 
 
+class Args(SimpleNamespace):
+    """The parsed arguments: attributes, and ``get`` as url_helper reads them."""
+
+    def get(self, key, default=None):
+        return getattr(self, key, default)
+
+
 @pytest.fixture
 def command(monkeypatch):
-    """manual_download with everything but the Fansly fetching faked."""
-    record = SimpleNamespace(auth=0, downloads=[], tables=[], media_rows=[], final=0)
+    """manual_download with everything but the link handling and the Fansly
+    fetching faked. ``profile_site`` is the profile's site.json; ``args.site``
+    is --site, which decides the run's site before it, as resolve_site does."""
+    record = SimpleNamespace(
+        auth=[], downloads=[], tables=[], media_rows=[], final=0, updates=[],
+        args=Args(site=None, url=[], file=[]), profile_site=manual.sites.ONLYFANS,
+    )
     session = FakeSession(fixture_route)
 
     @contextlib.asynccontextmanager
@@ -277,6 +290,12 @@ def command(monkeypatch):
     @contextlib.contextmanager
     def setup_live(*a, **k):
         yield
+
+    def current_site():
+        return manual.sites.normalize(record.args.site) or record.profile_site
+
+    def write_profile_site(*a, **k):
+        raise AssertionError("the profile's site.json must not be written")
 
     models = SimpleNamespace(add_models=lambda *a, **k: None, mark_as_processed=lambda *a, **k: None)
     monkeypatch.setattr(
@@ -288,6 +307,8 @@ def command(monkeypatch):
             stats_manager=SimpleNamespace(update_and_print_stats=lambda *a, **k: None),
         ),
     )
+    monkeypatch.setattr(manual.sites, "current_site", current_site)
+    monkeypatch.setattr(manual.sites, "write_profile_site", write_profile_site)
     monkeypatch.setattr(manual.progress_utils, "setup_live", setup_live)
     monkeypatch.setattr(
         manual.progress_updater,
@@ -296,8 +317,11 @@ def command(monkeypatch):
     )
     monkeypatch.setattr(manual.network, "check_cdm", lambda: True)
     monkeypatch.setattr(manual, "allow_manual_dupes", lambda: None)
-    monkeypatch.setattr(manual, "check_auth", lambda: setattr(record, "auth", record.auth + 1))
-    monkeypatch.setattr(manual.settings, "get_args", lambda: {"url": [], "file": []})
+    monkeypatch.setattr(manual, "check_auth", lambda: record.auth.append(current_site()))
+    monkeypatch.setattr(manual.settings, "get_args", lambda: record.args)
+    monkeypatch.setattr(
+        manual.settings, "update_args", lambda args: record.updates.append(args.site)
+    )
     monkeypatch.setattr(
         manual.operations, "table_init_create", lambda **k: record.tables.append(k)
     )
@@ -326,11 +350,31 @@ def command(monkeypatch):
     return record
 
 
-def test_fansly_run_downloads_the_linked_post(command, monkeypatch):
-    monkeypatch.setattr(manual.sites, "is_fansly", lambda: True)
-    manual.manual_download([f"https://fansly.com/post/{BUNDLE_POST}"])
+@pytest.fixture
+def onlyfans_api(monkeypatch):
+    """The OnlyFans post fetch, recording the post ids asked for."""
+    fetched = []
 
-    assert command.auth == 1
+    def timeline_post(post_id):
+        fetched.append(post_id)
+        return {"id": int(post_id), "media": [], "author": {"id": 10}}
+
+    monkeypatch.setattr(manual, "get_individual_timeline_post", timeline_post)
+    monkeypatch.setattr(
+        manual.profile, "scrape_profile", lambda mid: {"id": 10, "username": "creator1"}
+    )
+    return fetched
+
+
+FANSLY_LINK = f"https://fansly.com/post/{BUNDLE_POST}"
+ONLYFANS_LINK = "https://onlyfans.com/444555/creator1"
+
+
+def test_fansly_run_downloads_the_linked_post(command):
+    command.args.site = "fansly"
+    manual.manual_download([FANSLY_LINK])
+
+    assert command.auth == ["fansly"]
     assert command.session.asked("post")[0]["ids"] == str(BUNDLE_POST)
     assert len(command.downloads) == 1
     username, model_id, media, posts = command.downloads[0]
@@ -345,34 +389,175 @@ def test_fansly_run_downloads_the_linked_post(command, monkeypatch):
     assert command.final == 1
 
 
-def test_onlyfans_run_with_only_fansly_links_stops_before_the_auth_check(command, monkeypatch, caplog):
-    monkeypatch.setattr(manual.sites, "is_fansly", lambda: False)
-    manual.manual_download(["https://fansly.com/post/123"])
-    assert command.auth == 0
+# ------------------------------------------------------------------ the site
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://fansly.com/post/1", "fansly"),
+        ("www.fansly.com/messages/1", "fansly"),
+        ("https://onlyfans.com/444555/creator1", "onlyfans"),
+        ("onlyfans.com/my/chats/chat/1/?id=2", "onlyfans"),
+        ("HTTPS://WWW.OnlyFans.com/1/creator1", "onlyfans"),
+        ("777888", None),
+        ("https://notonlyfans.com/1/creator1", None),
+    ],
+)
+def test_link_site(url, expected):
+    assert manual.link_site(url) == expected
+
+
+def test_fansly_links_without_site_use_fansly_for_that_download(command):
+    manual.manual_download([FANSLY_LINK])
+    # set as --site sets it, before the auth check, and put back after
+    assert command.auth == ["fansly"]
+    assert command.updates == ["fansly", None]
+    assert command.args.site is None
+    assert command.downloads[0][:2] == (CREATOR, CREATOR_ID)
+
+
+def test_onlyfans_links_on_a_fansly_profile_use_onlyfans(command, onlyfans_api):
+    command.profile_site = "fansly"
+    manual.manual_download([ONLYFANS_LINK])
+    assert command.auth == ["onlyfans"]
+    assert onlyfans_api == ["444555"]
+    assert command.updates == ["onlyfans", None]
+    assert command.session.asked("post") == []
+
+
+def test_links_for_the_profiles_own_site_change_nothing(command, onlyfans_api):
+    manual.manual_download([ONLYFANS_LINK])
+    assert command.auth == ["onlyfans"]
+    assert command.updates == []
+
+
+def test_site_option_wins_and_skips_the_other_sites_links(command, caplog):
+    command.args.site = "onlyfans"
+    manual.manual_download([FANSLY_LINK])
+    # nothing left for OnlyFans: stopped before the auth check
+    assert command.auth == []
     assert command.downloads == []
+    assert command.session.calls == []
+    assert command.updates == []
+    assert "--site fansly" in caplog.text
+
+
+def test_site_option_fansly_skips_onlyfans_links_and_keeps_the_fansly_ones(
+    command, onlyfans_api, caplog
+):
+    command.args.site = "fansly"
+    manual.manual_download([ONLYFANS_LINK, FANSLY_LINK])
+    assert command.auth == ["fansly"]
+    assert onlyfans_api == []
+    assert command.session.asked("post")[0]["ids"] == str(BUNDLE_POST)
+    assert f"{ONLYFANS_LINK} is for OnlyFans, but this run is for Fansly" in caplog.text
+    assert "--site onlyfans" in caplog.text
+    # the OnlyFans link isn't also called "not a Fansly post link"
+    assert "Not a Fansly" not in caplog.text
+
+
+def test_site_option_onlyfans_skips_fansly_links_and_keeps_the_onlyfans_ones(
+    command, onlyfans_api, caplog
+):
+    command.args.site = "onlyfans"
+    manual.manual_download([FANSLY_LINK, ONLYFANS_LINK])
+    assert command.auth == ["onlyfans"]
+    assert onlyfans_api == ["444555"]
     assert command.session.calls == []
     assert "--site fansly" in caplog.text
 
 
-def test_onlyfans_run_skips_fansly_links_and_keeps_the_onlyfans_ones(command, monkeypatch, caplog):
-    monkeypatch.setattr(manual.sites, "is_fansly", lambda: False)
-    fetched = []
+def test_links_for_both_sites_stop_before_the_auth_check(command, onlyfans_api, caplog):
+    manual.manual_download([FANSLY_LINK, ONLYFANS_LINK])
+    assert command.auth == []
+    assert command.downloads == []
+    assert onlyfans_api == []
+    assert command.session.calls == []
+    assert command.updates == []
+    assert "for both OnlyFans and Fansly" in caplog.text
+    assert "separately, or pass --site" in caplog.text
 
-    def timeline_post(post_id):
+
+@pytest.mark.parametrize("profile_site", ["onlyfans", "fansly"])
+def test_bare_ids_follow_the_profiles_site(command, onlyfans_api, monkeypatch, profile_site):
+    command.profile_site = profile_site
+    monkeypatch.setattr(manual, "unknown_type_helper", _async_timeline_post(onlyfans_api))
+    manual.manual_download([str(BUNDLE_POST)])
+    assert command.auth == [profile_site]
+    assert command.updates == []
+    if profile_site == "fansly":
+        assert command.session.asked("post")[0]["ids"] == str(BUNDLE_POST)
+        assert onlyfans_api == []
+    else:
+        assert command.session.calls == []
+        assert onlyfans_api == [str(BUNDLE_POST)]
+
+
+def _async_timeline_post(fetched):
+    async def unknown(post_id):
         fetched.append(post_id)
         return {"id": int(post_id), "media": [], "author": {"id": 10}}
 
-    monkeypatch.setattr(manual, "get_individual_timeline_post", timeline_post)
-    monkeypatch.setattr(
-        manual.profile, "scrape_profile", lambda mid: {"id": 10, "username": "creator1"}
+    return unknown
+
+
+def test_bare_ids_with_links_take_the_links_site(command):
+    manual.manual_download([str(PLAIN_POST), FANSLY_LINK])
+    assert command.auth == ["fansly"]
+    assert command.session.asked("post")[0]["ids"] == f"{PLAIN_POST},{BUNDLE_POST}"
+
+
+def test_session_site_and_option_are_restored_after_the_download(command, monkeypatch):
+    # an interactive session bound to the profile, on OnlyFans
+    monkeypatch.setattr(manual.sites, "_session_site", "onlyfans")
+    monkeypatch.setattr(manual.sites, "_session_profile", "main_profile")
+
+    def check_auth():
+        command.auth.append(manual.sites.current_site())
+        # anything in the download that touches the session's site is undone
+        manual.sites._session_site = "fansly"
+
+    monkeypatch.setattr(manual, "check_auth", check_auth)
+    manual.manual_download([FANSLY_LINK])
+    assert command.auth == ["fansly"]
+    assert (manual.sites._session_site, manual.sites._session_profile) == (
+        "onlyfans",
+        "main_profile",
     )
-    manual.manual_download(
-        ["https://fansly.com/post/123", "https://onlyfans.com/444555/creator1"]
+    assert command.args.site is None
+    assert command.updates == ["fansly", None]
+
+
+def test_session_site_and_option_are_restored_when_the_download_fails(command, monkeypatch):
+    monkeypatch.setattr(manual.sites, "_session_site", "onlyfans")
+    monkeypatch.setattr(manual.sites, "_session_profile", "main_profile")
+
+    def fail(*a, **k):
+        manual.sites._session_site = "fansly"
+        raise RuntimeError("download failed")
+
+    monkeypatch.setattr(manual.download, "download_process", fail)
+    # the app's logger has traceback_; the plain one in tests doesn't
+    monkeypatch.setattr(logging.Logger, "traceback_", lambda self, *a: None, raising=False)
+    with pytest.raises(RuntimeError, match="download failed"):
+        manual.manual_download([FANSLY_LINK])
+    assert (manual.sites._session_site, manual.sites._session_profile) == (
+        "onlyfans",
+        "main_profile",
     )
-    assert command.auth == 1
-    assert fetched == ["444555"]
-    assert command.session.calls == []
-    assert "--site fansly" in caplog.text
+    assert command.args.site is None
+    assert command.updates == ["fansly", None]
+
+
+def test_two_runs_in_one_process_each_use_their_links_site(command, onlyfans_api):
+    manual.manual_download([FANSLY_LINK])
+    manual.manual_download([ONLYFANS_LINK])
+    assert command.auth == ["fansly", "onlyfans"]
+    assert onlyfans_api == ["444555"]
+    # the first run's site was put back before the second began
+    assert command.updates == ["fansly", None]
+    assert command.args.site is None
 
 
 # ------------------------------------------------------------------ messages
@@ -559,12 +744,14 @@ def own_messages_route(path, query):
 
 
 def test_conversation_run_downloads_filtered_media_and_records_every_row(command, monkeypatch):
-    monkeypatch.setattr(manual.sites, "is_fansly", lambda: True)
     monkeypatch.setattr(fansly_manual.scrape, "_after", lambda: None)
     monkeypatch.setattr(fansly_manual.scrape, "start_before", lambda: None)
     command.session.route = own_messages_route
+    # no --site, an OnlyFans profile: a messages link is a Fansly link
     manual.manual_download(["https://fansly.com/messages/700"])
 
+    assert command.auth == ["fansly"]
+    assert command.updates == ["fansly", None]
     username, model_id, media, posts = command.downloads[0]
     assert (username, model_id) == ("creator2", 902)
     assert sorted(p.id for p in posts) == [21, 22]
@@ -572,3 +759,10 @@ def test_conversation_run_downloads_filtered_media_and_records_every_row(command
     assert [m.url for m in media] == ["https://cdn3.fansly.com/801.jpg"]
     # both files get their row, as a normal messages scan writes
     assert command.media_rows == [(2, {"username": "creator2", "model_id": 902})]
+
+
+def test_messages_and_onlyfans_links_stop_before_the_auth_check(command, caplog):
+    manual.manual_download([f"https://fansly.com/messages/{GROUP_ID}", ONLYFANS_LINK])
+    assert command.auth == []
+    assert command.session.calls == []
+    assert "for both OnlyFans and Fansly" in caplog.text
