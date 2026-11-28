@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import re
 import traceback
@@ -34,10 +35,19 @@ log = logging.getLogger("shared")
 def manual_download(urls=None):
     """
     Main function to handle manual download of posts from URLs.
+
+    Without ``--site``, the site is the one the links are for (see
+    ``site_from_links``), for this download only.
     """
+    allow_manual_dupes()
+    with site_from_links(urls) as usable:
+        if usable:
+            _manual_download(urls)
+
+
+def _manual_download(urls=None):
     try:
         network.check_cdm()
-        allow_manual_dupes()
         log = logging.getLogger("shared")
         if not check_site_urls(urls):
             return
@@ -130,7 +140,9 @@ async def process_urls(urls):
             sem_count=of_env.getattr("API_REQ_CHECK_MAX")
         ) as c:
             if sites.is_fansly():
-                return await fansly_manual.collections(list(url_helper(urls)), c)
+                # OnlyFans links: said by check_site_urls before the auth check
+                fansly_urls = [u for u in url_helper(urls) if link_site(u) != sites.ONLYFANS]
+                return await fansly_manual.collections(fansly_urls, c)
             for url in url_helper(urls):
                 progress_updater.activity.update_task(
                     description=post_str_manual.format(url=url), visible=True
@@ -246,24 +258,78 @@ def get_info(url):
 # --- Helper Functions ---
 
 
-def check_site_urls(urls):
-    """On an OnlyFans run, say how to download each Fansly link given.
+ONLYFANS_URL = re.compile(r"^(?:https?://)?(?:www\.)?onlyfans\.com(?:[/?#]|$)", re.IGNORECASE)
 
-    The site isn't switched from the link: a profile belongs to one site, and
-    its auth, database and download folders go with it. False when every
-    link given is a Fansly link, so the run stops before the OnlyFans auth
-    check.
+
+def link_site(url):
+    """The site a link is for, or None (a bare id, or anything else)."""
+    if fansly_manual.is_fansly_url(url):
+        return sites.FANSLY
+    if ONLYFANS_URL.match(str(url).strip()):
+        return sites.ONLYFANS
+    return None
+
+
+@contextlib.contextmanager
+def site_from_links(urls):
+    """Use the site the links are for, for this download only.
+
+    ``--site`` wins; links for the other site are then skipped with a
+    warning (``check_site_urls``). Without it, links all for one site make
+    that the run's site, set as ``--site`` sets it (``resolve_site`` puts it
+    before the profile's ``site.json`` and an interactive session's site),
+    and ``--site`` and the session's site are put back afterwards, also on
+    an error. The profile's ``site.json`` is never written. Bare ids name no
+    site and follow the profile's. Gives False when the links are for both
+    sites: nothing can be downloaded before they are run separately.
     """
-    if sites.is_fansly():
-        return True
-    urls = [url for url in url_helper(urls) if url]
-    fansly = [url for url in urls if fansly_manual.is_fansly_url(url)]
-    for url in fansly:
-        log.warning(
-            f"{url} is a Fansly link, but this run is for OnlyFans. Run it with "
-            "--site fansly, or with a Fansly profile (--profile), to download it"
+    args = settings.get_args()
+    if sites.normalize(getattr(args, "site", None)):
+        yield True
+        return
+    found = {link_site(url) for url in url_helper(urls)} - {None}
+    if len(found) > 1:
+        log.error(
+            "These links are for both OnlyFans and Fansly. Run the OnlyFans "
+            "links and the Fansly links separately, or pass --site to choose one"
         )
-    return not urls or len(fansly) < len(urls)
+        yield False
+        return
+    if not found or found == {sites.current_site()}:
+        yield True
+        return
+    site = found.pop()
+    previous = getattr(args, "site", None)
+    session = (sites._session_site, sites._session_profile)
+    log.info(f"The links are for {sites.site_name(site)}: using it for this download")
+    args.site = site
+    settings.update_args(args)
+    try:
+        yield True
+    finally:
+        sites._session_site, sites._session_profile = session
+        args = settings.get_args()
+        args.site = previous
+        settings.update_args(args)
+
+
+def check_site_urls(urls):
+    """Say how to download each link for the other site than the run's.
+
+    False when every link given is for the other site, so the run stops
+    before the auth check.
+    """
+    labels = {sites.ONLYFANS: "OnlyFans", sites.FANSLY: "Fansly"}
+    this = sites.FANSLY if sites.is_fansly() else sites.ONLYFANS
+    other = sites.ONLYFANS if this == sites.FANSLY else sites.FANSLY
+    urls = [url for url in url_helper(urls) if url]
+    skipped = [url for url in urls if link_site(url) == other]
+    for url in skipped:
+        log.warning(
+            f"{url} is for {labels[other]}, but this run is for {labels[this]}. "
+            f"Run it separately, or with --site {other}, to download it"
+        )
+    return not urls or len(skipped) < len(urls)
 
 
 def url_helper(urls):
