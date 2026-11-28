@@ -708,21 +708,23 @@ If value is 'None' or '0' no logs will be touched
 
 
 # the response type prompts, in menu order: (key in the responsetype map, what
-# it's for, what an empty answer stands for, the getter for its default)
+# it's for, the getter for its current value)
 RESPONSE_TYPE_PROMPTS = (
-    ("timeline", "timeline posts", "posts", data.get_timeline_responsetype),
-    ("archived", "archived posts", "archived", data.get_archived_responsetype),
-    ("pinned", "pinned posts", "pinned", data.get_pinned_responsetype),
-    ("message", "message posts", "message", data.get_messages_progress_responsetype),
-    ("paid", "paid posts", "paid", data.get_paid_responsetype),
-    ("stories", "stories", "stories", data.get_stories_responsetype),
-    ("highlights", "highlights", "highlights", data.get_highlights_responsetype),
-    ("profile", "profile", "profile", data.get_profile_responsetype),
-    ("streams", "streams", "streams", data.get_streams_responsetype),
+    ("timeline", "timeline posts", data.get_timeline_responsetype),
+    ("archived", "archived posts", data.get_archived_responsetype),
+    ("pinned", "pinned posts", data.get_pinned_responsetype),
+    ("message", "message posts", data.get_messages_progress_responsetype),
+    ("paid", "paid posts", data.get_paid_responsetype),
+    ("stories", "stories", data.get_stories_responsetype),
+    ("highlights", "highlights", data.get_highlights_responsetype),
+    ("profile", "profile", data.get_profile_responsetype),
+    ("streams", "streams", data.get_streams_responsetype),
 )
 
 
 def response_type() -> dict:
+    # an empty answer falls back to RESPONSE_TYPE_DEFAULT, so name that value
+    defaults = of_env.getattr("RESPONSE_TYPE_DEFAULT")
     answer = promptClasses.batchConverter(
         *[
             {
@@ -730,12 +732,12 @@ def response_type() -> dict:
                 "name": key,
                 "option_instruction": f"""
 set responsetype for {what}
-Empty string is consider to be '{empty}'
+Leave empty to use the default: '{defaults[key]}'
 """,
                 "default": getter(),
                 "message": f"{key} responsetype mapping: ",
             }
-            for key, what, empty, getter in RESPONSE_TYPE_PROMPTS
+            for key, what, getter in RESPONSE_TYPE_PROMPTS
         ],
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,

@@ -61,3 +61,22 @@ def test_response_type_asks_every_responsetype_key_and_applies_the_answers(monke
     expected = list(schema.get_current_config_schema(False)["responsetype"])
     assert sorted(asked) == sorted(expected)  # streams included
     assert result["responsetype"] == {key: f"{key}-folder" for key in expected}
+
+
+def test_response_type_help_names_the_folder_an_empty_answer_uses(monkeypatch):
+    # an empty answer falls back to RESPONSE_TYPE_DEFAULT: paid saves under Messages
+    help_text = {}
+
+    def batch(*questions, **kwargs):
+        help_text.update({q["name"]: q["option_instruction"] for q in questions})
+        return {}
+
+    monkeypatch.setattr(config_prompts.promptClasses, "batchConverter", batch)
+    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
+
+    config_prompts.response_type()
+
+    defaults = of_env.getattr("RESPONSE_TYPE_DEFAULT")
+    for key, text in help_text.items():
+        assert f"Leave empty to use the default: '{defaults[key]}'" in text
+    assert "'Messages'" in help_text["paid"] and "'Stories'" in help_text["highlights"]
