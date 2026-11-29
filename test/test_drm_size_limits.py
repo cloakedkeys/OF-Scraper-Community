@@ -113,7 +113,8 @@ def _run(
     requests the server saw, the .part files left). A non-DRM file's merge
     is under "file", and "marked" is set when it's saved as downloaded
     without a file ("permanent" when skip_download_script skipped it for
-    good). With ignore_range the server answers a range request as one
+    good), and "saved" is (path, size) when the real merge saves the video
+    it made. With ignore_range the server answers a range request as one
     without it. With real_merge the real _handle_result_alt runs: the caller
     stubs what it calls (ffmpeg, the move, the database)."""
     monkeypatch.setattr(
@@ -247,6 +248,11 @@ def _run(
         monkeypatch.setattr(dm, "skip_download_script", _script)
 
     async def _mark(ele, filepath=None, downloaded=None, skip_permanent=None, **kwargs):
+        if filepath is not None:
+            # the real merge saving the video it made
+            assert real_merge and downloaded is True
+            merged["saved"] = (filepath, kwargs["size"])
+            return
         # the database row the real _force_download saves
         assert filepath is None and downloaded is True
         merged["marked"] = "permanent" if skip_permanent else True
@@ -584,7 +590,7 @@ def _script_media(tmp_path, monkeypatch, items):
     monkeypatch.setattr(manager, "Manager", SimpleNamespace(current_model_manager=SimpleNamespace(
         get_model=lambda username: {"username": username, "id": 1})))
     sent = []
-    monkeypatch.setattr(action_runner, "run", lambda cmd, input=None, **k: sent.append(input))
+    monkeypatch.setattr(action_runner.runner, "run", lambda cmd, input=None, **k: sent.append(input))
     script_mod.after_download_action_script("model", items)
     (payload,) = sent
     return json.loads(payload)["media"]
