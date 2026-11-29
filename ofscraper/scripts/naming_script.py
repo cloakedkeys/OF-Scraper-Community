@@ -6,23 +6,22 @@ import ofscraper.scripts.runner as runner
 import ofscraper.utils.config.data as config_data
 import ofscraper.utils.settings as settings
 
-# isort: split
-# posts imports this module through filters -> db -> placeholder, so look
-# Post up when the script runs, not while posts is still loading
-import ofscraper.classes.of.posts as posts_
-from ofscraper.classes.of.media import Media
-
 
 async def naming_script(dir, file, ele, formats=None):
     """formats: the (dir_format, file_format) the file was named with, which
     a type_options entry can set; file_options' when not given"""
+    # imported here: posts and media import this module through
+    # filters -> db -> placeholder
+    import ofscraper.classes.of.media as media_
+    import ofscraper.classes.of.posts as posts_
+
     log = logging.getLogger("shared")
     name = "naming script"
     script_path = settings.get_settings().naming_script
     if not runner.script_ready(script_path, name):
         return
 
-    if isinstance(ele, Media):
+    if isinstance(ele, media_.Media):
         details = _media_details
     elif isinstance(ele, posts_.Post):
         details = _post_details
