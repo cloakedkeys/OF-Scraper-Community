@@ -12,16 +12,15 @@ import ofscraper.utils.of_env.of_env as env
 import ofscraper.utils.settings as settings
 from ofscraper.utils.system.subprocess import async_run  # Changed to async_run
 
-# isort: split
-# posts imports this module through filters -> db -> placeholder, so look
-# Post up when the script runs, not while posts is still loading
-import ofscraper.classes.of.posts as posts_
-from ofscraper.classes.of.media import Media
-
 
 async def naming_script(dir, file, ele, formats=None): # Made async
     """formats: the (dir_format, file_format) the file was named with, which
     a type_options entry can set; file_options' when not given"""
+    # imported here: posts and media import this module through
+    # filters -> db -> placeholder
+    import ofscraper.classes.of.media as media_
+    import ofscraper.classes.of.posts as posts_
+
     log = logging.getLogger("shared")
     script_path = settings.get_settings().naming_script
 
@@ -55,7 +54,7 @@ async def naming_script(dir, file, ele, formats=None): # Made async
             "label": ele.label_string,
         }
 
-        if isinstance(ele, Media):
+        if isinstance(ele, media_.Media):
             payload_data.update(
                 {
                     "media": ele.media,
