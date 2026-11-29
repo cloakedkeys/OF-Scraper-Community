@@ -723,7 +723,8 @@ RESPONSE_TYPE_PROMPTS = (
 
 
 def response_type() -> dict:
-    # an empty answer falls back to RESPONSE_TYPE_DEFAULT, so name that value
+    # an empty answer keeps the saved value; with none saved it falls back to
+    # RESPONSE_TYPE_DEFAULT, so name that value
     defaults = of_env.getattr("RESPONSE_TYPE_DEFAULT")
     answer = promptClasses.batchConverter(
         *[
@@ -732,7 +733,7 @@ def response_type() -> dict:
                 "name": key,
                 "option_instruction": f"""
 set responsetype for {what}
-Leave empty to use the default: '{defaults[key]}'
+Leave empty to keep the saved value, or '{defaults[key]}' if none is saved
 """,
                 "default": getter(),
                 "message": f"{key} responsetype mapping: ",

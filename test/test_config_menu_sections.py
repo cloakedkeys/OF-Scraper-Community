@@ -78,5 +78,32 @@ def test_response_type_help_names_the_folder_an_empty_answer_uses(monkeypatch):
 
     defaults = of_env.getattr("RESPONSE_TYPE_DEFAULT")
     for key, text in help_text.items():
-        assert f"Leave empty to use the default: '{defaults[key]}'" in text
+        assert (
+            f"Leave empty to keep the saved value, or '{defaults[key]}' if none is saved"
+            in text
+        )
     assert "'Messages'" in help_text["paid"] and "'Stories'" in help_text["highlights"]
+
+
+@pytest.mark.parametrize(
+    "saved_config, expected",
+    [
+        ({"responsetype": {"timeline": "Custom", "paid": "Bought"}}, ("Custom", "Bought")),
+        ({}, ("Posts", "Messages")),
+    ],
+    ids=["custom-saved", "none-saved"],
+)
+def test_empty_response_type_answer_keeps_the_saved_value(
+    monkeypatch, saved_config, expected
+):
+    # what the help text promises
+    monkeypatch.setattr(
+        config_prompts.promptClasses,
+        "batchConverter",
+        lambda *questions, **kwargs: {q["name"]: "" for q in questions},
+    )
+    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: dict(saved_config))
+
+    result = config_prompts.response_type()["responsetype"]
+
+    assert (result["timeline"], result["paid"]) == expected
