@@ -298,7 +298,8 @@ def binary_config():
                 "option_instruction": """
 Certain content requires decryption to process please provide the full path to ffmpeg
 """,
-                # the saved path; settings' runtime fallback isn't saved
+                # the saved path, or OFSC_FFMPEG_DEFAULT when config.json
+                # has no ffmpeg key (pressing enter then saves that value)
                 "default": data.get_ffmpeg(),
             },
         ],
