@@ -113,23 +113,10 @@ def _options(name, level_key, timeout):
     )
 
 
-def output_level(value):
-    """SCRIPT_OUTPUT_SUBPROCESS_LEVEL as a logging level: an int is used as
-    it is; text (a number such as "20" or a level name such as "INFO") is
-    converted, and anything else is DEBUG."""
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        text = value.strip()
-        if text.isdigit():
-            return int(text)
-        return logging.getLevelNamesMapping().get(text.upper(), logging.DEBUG)
-    return logging.DEBUG
-
-
 def _log_success(result, name, about):
     if result is not None and env.getattr("SCRIPT_OUTPUT_SUBPROCESS"):
-        level = output_level(env.getattr("SCRIPT_OUTPUT_SUBPROCESS_LEVEL"))
+        # an int: the loader converts OFSC_SCRIPT_OUTPUT_SUBPROCESS_LEVEL
+        level = env.getattr("SCRIPT_OUTPUT_SUBPROCESS_LEVEL")
         for label, text in (("stdout", result.stdout), ("stderr", result.stderr)):
             if text and text.strip():
                 log.log(level, f"{name.capitalize()} {label}{about}:\n{text.strip()}")

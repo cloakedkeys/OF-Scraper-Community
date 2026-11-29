@@ -65,25 +65,6 @@ def test_skip_script_gets_json_and_answers(configured):
     assert asyncio.run(skip.skip_download_script(1000, _ele())) == skip.SKIP_PERMANENT
 
 
-@pytest.mark.parametrize(
-    "value, level",
-    [
-        (20, logging.INFO),
-        ("20", logging.INFO),
-        (" 30 ", logging.WARNING),
-        ("INFO", logging.INFO),
-        ("warning", logging.WARNING),
-        (None, logging.DEBUG),
-        ("", logging.DEBUG),
-        ("loud", logging.DEBUG),
-        ("-5", logging.DEBUG),
-        (2.5, logging.DEBUG),
-    ],
-)
-def test_output_level(value, level):
-    assert runner.output_level(value) == level
-
-
 @pytest.fixture
 def fresh_env(monkeypatch):
     """Reload the environment defaults on the next read, and again after the
@@ -116,13 +97,12 @@ def test_ofsc_variables_turn_script_output_on(configured, fresh_env, caplog):
     assert [r.levelno for r in _stdout_records(caplog)] == [logging.INFO]
 
 
-@pytest.mark.parametrize("value", ["20", "INFO"])
 def test_output_logging_uses_the_level_and_keeps_the_answer(
-    configured, monkeypatch, caplog, value
+    configured, monkeypatch, caplog
 ):
     configured("print('skip-permanent')\n")
     real = runner.env.getattr
-    overrides = {"SCRIPT_OUTPUT_SUBPROCESS": True, "SCRIPT_OUTPUT_SUBPROCESS_LEVEL": value}
+    overrides = {"SCRIPT_OUTPUT_SUBPROCESS": True, "SCRIPT_OUTPUT_SUBPROCESS_LEVEL": logging.INFO}
     monkeypatch.setattr(
         runner.env, "getattr", lambda key, *a: overrides.get(key, real(key, *a))
     )
