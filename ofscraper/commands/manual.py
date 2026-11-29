@@ -11,6 +11,7 @@ import ofscraper.data.api.messages as messages_
 import ofscraper.data.api.paid as paid
 import ofscraper.data.api.profile as profile
 import ofscraper.db.operations as operations
+import ofscraper.main.close.exit_status as exit_status
 import ofscraper.managers.manager as manager
 import ofscraper.sites as sites
 import ofscraper.utils.live.screens as progress_utils
@@ -282,8 +283,10 @@ def site_from_links(urls):
     before the profile's ``site.json`` and an interactive session's site),
     and ``--site`` and the session's site are put back afterwards, also on
     an error. The profile's ``site.json`` is never written. Bare ids name no
-    site and follow the profile's. Gives False when the links are for both
-    sites: nothing can be downloaded before they are run separately.
+    site: they follow the links' site when there are links, else the
+    profile's. Gives False, and records a usage error for the exit code,
+    when the links are for both sites: nothing can be downloaded before
+    they are run separately.
     """
     args = settings.get_args()
     if sites.normalize(getattr(args, "site", None)):
@@ -295,6 +298,7 @@ def site_from_links(urls):
             "These links are for both OnlyFans and Fansly. Run the OnlyFans "
             "links and the Fansly links separately, or pass --site to choose one"
         )
+        exit_status.record(exit_status.USAGE)
         yield False
         return
     if not found or found == {sites.current_site()}:
@@ -319,7 +323,7 @@ def check_site_urls(urls):
     """Say how to download each link for the other site than the run's.
 
     False when every link given is for the other site, so the run stops
-    before the auth check.
+    before the auth check, with a usage error for the exit code.
     """
     labels = {sites.ONLYFANS: "OnlyFans", sites.FANSLY: "Fansly"}
     this = sites.FANSLY if sites.is_fansly() else sites.ONLYFANS
@@ -331,7 +335,10 @@ def check_site_urls(urls):
             f"{url} is for {labels[other]}, but this run is for {labels[this]}. "
             f"Run it separately, or with --site {other}, to download it"
         )
-    return not urls or len(skipped) < len(urls)
+    if urls and len(skipped) == len(urls):
+        exit_status.record(exit_status.USAGE)
+        return False
+    return True
 
 
 def url_helper(urls):

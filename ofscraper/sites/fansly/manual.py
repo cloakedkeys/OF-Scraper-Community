@@ -1,7 +1,7 @@
 """Fansly side of ``ofscraper manual``: download posts and messages from their links.
 
-Links taken (with or without the scheme or www, a query string or a
-trailing slash):
+Links taken (with or without the scheme, on any subdomain such as www. or
+m., with or without a port, a query string or a trailing slash):
 
 - ``fansly.com/post/<id>``, or a bare post id: that post, fetched with
   ``post?ids=`` (as ``api.posts_by_id`` does, with the media the response
@@ -27,7 +27,9 @@ from ofscraper.sites.fansly import api, normalize, scrape
 
 log = logging.getLogger("shared")
 
-_HOST = r"^(?:https?://)?(?:www\.)?fansly\.com"
+# fansly.com or any subdomain of it (www., m., ...), with an optional port;
+# a look-alike such as notfansly.com or fansly.com.example doesn't match
+_HOST = r"^(?:https?://)?(?:[a-z0-9-]+\.)*fansly\.com(?::\d+)?"
 _END = r"/?(?:[?#].*)?$"
 POST_URL = re.compile(_HOST + r"/post/(\d+)" + _END, re.IGNORECASE)
 MESSAGES_URL = re.compile(_HOST + r"/messages/(\d+)(?:/(\d+))?" + _END, re.IGNORECASE)

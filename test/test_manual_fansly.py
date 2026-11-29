@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 import ofscraper.commands.manual as manual
+import ofscraper.main.close.exit_status as exit_status
 from ofscraper.sites.fansly import address, constants
 from ofscraper.sites.fansly import manual as fansly_manual
 
@@ -106,6 +107,9 @@ def links_usable(monkeypatch):
         "https://fansly.com/post/123456789012345678?ref=share",
         "https://fansly.com/post/123456789012345678/?ref=share#top",
         "HTTPS://Fansly.com/post/123456789012345678",
+        "https://m.fansly.com/post/123456789012345678",
+        "https://fansly.com:443/post/123456789012345678",
+        "https://www.fansly.com:8443/post/123456789012345678/",
         "  https://fansly.com/post/123456789012345678  ",
         "123456789012345678",
     ],
@@ -122,6 +126,8 @@ def test_post_links_give_the_post_id(url):
         "https://fansly.com/post/not-a-number",
         "https://fansly.com/post/123/extra",
         "https://notfansly.com/post/123456789012345678",
+        "https://fansly.com.example/post/123456789012345678",
+        "https://fansly.com:/post/123456789012345678",
         "https://onlyfans.com/444555/creator1",
         "",
     ],
@@ -138,6 +144,10 @@ def test_other_links_give_no_post_id(url):
         ("https://www.fansly.com", True),
         ("https://onlyfans.com/444555/creator1", False),
         ("https://notfansly.com/post/1", False),
+        ("https://m.fansly.com/messages/111/222", True),
+        ("fansly.com:443/post/1", True),
+        ("https://fansly.com.example/post/1", False),
+        ("https://fansly-com.example/post/1", False),
         ("777888", False),
     ],
 )
@@ -277,6 +287,10 @@ def command(monkeypatch):
     """manual_download with everything but the link handling and the Fansly
     fetching faked. ``profile_site`` is the profile's site.json; ``args.site``
     is --site, which decides the run's site before it, as resolve_site does."""
+    # the media filters read the merged settings; build them here, so a test
+    # doesn't depend on an earlier one having filled the settings cache
+    merged = manual.settings.merged_settings()
+    monkeypatch.setattr(manual.settings, "get_settings", lambda *a, **k: merged)
     record = SimpleNamespace(
         auth=[], downloads=[], tables=[], media_rows=[], final=0, updates=[],
         args=Args(site=None, url=[], file=[]), profile_site=manual.sites.ONLYFANS,
@@ -402,6 +416,9 @@ def test_fansly_run_downloads_the_linked_post(command):
         ("HTTPS://WWW.OnlyFans.com/1/creator1", "onlyfans"),
         ("777888", None),
         ("https://notonlyfans.com/1/creator1", None),
+        ("https://m.fansly.com/messages/111/222", "fansly"),
+        ("https://fansly.com:443/post/1", "fansly"),
+        ("https://onlyfans.com.example/1/creator1", None),
     ],
 )
 def test_link_site(url, expected):
@@ -477,6 +494,21 @@ def test_links_for_both_sites_stop_before_the_auth_check(command, onlyfans_api, 
     assert command.updates == []
     assert "for both OnlyFans and Fansly" in caplog.text
     assert "separately, or pass --site" in caplog.text
+    assert exit_status.code() == exit_status.USAGE
+
+
+def test_site_option_with_only_the_other_sites_links_is_a_usage_error(command, caplog):
+    command.args.site = "onlyfans"
+    manual.manual_download([FANSLY_LINK])
+    assert command.auth == []
+    assert command.downloads == []
+    assert exit_status.code() == exit_status.USAGE
+
+
+def test_a_download_of_one_sites_links_exits_ok(command):
+    manual.manual_download([FANSLY_LINK])
+    assert command.downloads
+    assert exit_status.code() == exit_status.OK
 
 
 @pytest.mark.parametrize("profile_site", ["onlyfans", "fansly"])
@@ -576,6 +608,9 @@ SECOND_MESSAGE = "100000000000000147"
         ("https://www.fansly.com/messages/143?tab=media", ("143", None)),
         ("https://fansly.com/messages/143/147", ("143", "147")),
         ("HTTPS://Fansly.com/messages/143/147/#x", ("143", "147")),
+        ("https://m.fansly.com/messages/111/222", ("111", "222")),
+        ("https://fansly.com:443/messages/143", ("143", None)),
+        ("https://fansly.com.example/messages/143", None),
         ("https://fansly.com/messages", None),
         ("https://fansly.com/messages/abc", None),
         ("https://fansly.com/messages/143/147/9", None),
