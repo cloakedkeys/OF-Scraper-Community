@@ -402,7 +402,9 @@ def test_drm_merge_failure_cleans_parts_unless_stopped(
         match = None if stopped else "Merged DRM media failed integrity check"
         if key_failure:
             match = "DRM key acquisition failed"
-        with pytest.raises(error, match=match):
+        # run.py downloads inside stop.transfer: a stop cancels the task,
+        # landing at whatever it's awaiting (here ffprobe on the thread pool)
+        with pytest.raises(error, match=match), stop_signal.transfer(ele):
             await cls().alt_download(None, ele, "a creator", 1)
 
     asyncio.run(go())

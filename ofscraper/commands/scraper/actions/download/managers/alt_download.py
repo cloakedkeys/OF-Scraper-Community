@@ -454,13 +454,19 @@ class AltDownloadManager(DownloadManager):
 
         # always checked, unlike the normal downloader's files: a merge can
         # come out truncated
-        valid = await self._verify_integrity(temp_path, ele)
-        if stop.requested.is_set():
-            # a stop asked for while ffprobe ran: cancel here, before the
-            # move. The merge is made again from the encrypted parts, which
-            # are kept for Resume
+        check = asyncio.ensure_future(self._verify_integrity(temp_path, ele))
+        try:
+            valid = await asyncio.shield(check)
+            stop.check()
+        except asyncio.CancelledError:
+            # a stop asked for while ffprobe ran: it cancels this task at the
+            # await, or check() raises if it came as the check finished.
+            # Cancel here, before the move. The merge is made again from the
+            # encrypted parts, which are kept for Resume. Let ffprobe finish
+            # first: Windows won't delete a file it has open
+            await asyncio.gather(check, return_exceptions=True)
             temp_path.unlink(missing_ok=True)
-        stop.check()
+            raise
         if not valid:
             self.ctx.log.warning(
                 f"DRM Merge failed integrity check for {ele.id}: {temp_path}"
