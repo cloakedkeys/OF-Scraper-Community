@@ -180,3 +180,25 @@ def test_timeouts(configured, monkeypatch):
     asyncio.run(after_download.after_download_script("file.mp4"))
     asyncio.run(skip.skip_download_script(1000, _ele()))
     assert seen == {"final": 1800, "async": [600, 600]}
+
+
+def test_a_dry_run_skips_the_final_script_at_info(configured, monkeypatch, caplog):
+    """The final script runs once per run, so a dry run says it skipped it
+    at INFO, as before the shared runner."""
+    configured("raise SystemExit('ran')\n")
+    monkeypatch.setattr(runner.dry_run, "active", lambda: True)
+    with caplog.at_level(logging.DEBUG, logger="shared"):
+        final.final_script()
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.INFO, "Dry run: not running the final script")
+    ]
+
+
+def test_a_dry_run_skip_is_a_debug_line_by_default(monkeypatch, caplog):
+    """Scripts that run for every media item keep the line at DEBUG."""
+    monkeypatch.setattr(runner.dry_run, "active", lambda: True)
+    with caplog.at_level(logging.DEBUG, logger="shared"):
+        assert runner.script_ready("x", "naming script") is False
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.DEBUG, "Dry run: not running the naming script")
+    ]
