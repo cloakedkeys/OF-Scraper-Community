@@ -21,20 +21,17 @@ import ofscraper.commands.scraper.actions.utils.globals as common_globals
 import ofscraper.utils.cache.cache as cache
 import ofscraper.utils.hash as hash
 import ofscraper.utils.host_allowlist as host_allowlist
-import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.settings as settings
 from ofscraper.commands.scraper.actions.download.managers.main_download import (
     MainDownloadManager,
 )
 from ofscraper.commands.scraper.actions.utils.general import extension_for
 from ofscraper.commands.scraper.actions.utils.log import get_medialog
-from ofscraper.commands.scraper.actions.utils.params import get_alt_params
 from ofscraper.commands.scraper.actions.utils.retries import get_download_retries
 from ofscraper.db.operations_.media import (
     mark_media_as_downloaded,
     prev_download_media_data,
 )
-from ofscraper.managers.sessionmanager.sessionmanager import FORCED_NEW, SIGN
 from ofscraper.sites.fansly import video as fansly_video
 
 
@@ -187,17 +184,15 @@ class MetaDataManager:
             # ele.url may be the playlist itself, which needs the CloudFront
             # cookies; the stream downloader always saves an MP4
             return placeholder.Placeholders(ele, ext="mp4")
-        if not ele.url and not ele.mpd:
-            placeholderObj = placeholder.Placeholders(ele, ext=ele.content_type)
+        if not ele.url:
+            # DRM media are always saved as MP4 (see alt_download), so the
+            # manifest isn't requested
+            ext = "mp4" if ele.mpd else ele.content_type
+            placeholderObj = placeholder.Placeholders(ele, ext=ext)
             return placeholderObj
         else:
-            url = ele.url or ele.mpd
-            params = get_alt_params(ele) if ele.mpd else None
-            actions = (
-                [FORCED_NEW, SIGN]
-                if ele.mpd and of_env.getattr("ALT_FORCE_KEY")
-                else []
-            )
+            url = ele.url
+            actions = []
             # the OnlyFans login only for an allowed host; this request only
             # reads the reply's headers, so another host gets it without
             no_login = host_allowlist.download_actions(url)
@@ -211,7 +206,7 @@ class MetaDataManager:
             # exit, and aiohttp closes a connection whose body wasn't read
             # instead of handing it to the next request
             async with c.requests_async(
-                url=url, headers=None, params=params, actions=actions
+                url=url, headers=None, actions=actions
             ) as r:
                 content_type = extension_for(
                     r.headers.get("content-type"), ele.content_type

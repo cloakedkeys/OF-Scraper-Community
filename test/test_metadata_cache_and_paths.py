@@ -1,5 +1,6 @@
-"""Metadata mode (#861): the download's cached reply headers are found, the
-reply body isn't read to learn its content type, update mode records a
+"""Metadata mode: the download's cached reply headers are found, the reply
+body isn't read to learn its content type, DRM media need no request, update
+mode records a
 filename (not a path), and metadata_paid_all puts the arguments back."""
 
 import asyncio
@@ -69,6 +70,17 @@ def test_the_body_is_not_read_for_the_content_type(monkeypatch, placeholders):
     monkeypatch.setattr(metadata_manager, "get_download_retries", lambda: 1)
     monkeypatch.setattr(metadata_manager, "get_medialog", lambda ele: "")
     asyncio.run(metadata_manager.MetaDataManager()._metadata_helper(_Client(), ELE))
+    assert placeholders == ["mp4"]
+
+
+def test_drm_media_are_mp4_without_requesting_the_manifest(monkeypatch, placeholders):
+    drm = SimpleNamespace(**{**vars(ELE), "url": None, "mpd": "https://cdn3.onlyfans.com/m.mpd"})
+
+    class NoRequests:
+        def requests_async(self, **kwargs):
+            raise AssertionError("requested the manifest")
+
+    asyncio.run(metadata_manager.MetaDataManager()._metadata_helper(NoRequests(), drm))
     assert placeholders == ["mp4"]
 
 
