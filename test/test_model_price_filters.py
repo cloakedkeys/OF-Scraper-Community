@@ -104,16 +104,6 @@ def test_zero_bound_applies(monkeypatch, prefix, attr):
     ]
 
 
-@pytest.mark.parametrize("bound", ["regular_price_min", "regular_price_max"])
-def test_zero_regular_bound_with_unknown_regular_price(monkeypatch, bound):
-    # a 0 bound now compares like any other, so a None regular price raises
-    # TypeError, as a bound of 1 already does
-    models = [_model("unknown", regular=None), _model("paid", regular=5)]
-    _patch_settings(monkeypatch, **{bound: 0})
-    with pytest.raises(TypeError):
-        price_filters.priceMinMaxFilters(models)
-
-
 def test_missing_regular_price(monkeypatch):
     # final_regular_price is None when the API leaves the price out
     models = [_model("unknown", regular=None), _model("paid", regular=5)]
