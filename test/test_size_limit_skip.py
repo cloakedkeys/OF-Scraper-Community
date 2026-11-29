@@ -139,8 +139,7 @@ def env(monkeypatch, tmp_path):
 
     monkeypatch.setattr(md.MainDownloadManager, "_get_data", get_data)
     monkeypatch.setattr(md.MainDownloadManager, "_set_data", set_data)
-    for module in (md, stream_mod):
-        monkeypatch.setattr(module, "set_profile_cache", _noop)
+    monkeypatch.setattr(dm, "set_profile_cache", _noop)
     monkeypatch.setattr(dm, "after_download_script", _noop)
     monkeypatch.setattr(dm.system, "check_free_size", lambda *a: True)
     monkeypatch.setattr(filters.separate, "seperate_avatars", lambda m: m)
@@ -577,7 +576,7 @@ def action_script(env, monkeypatch, tmp_path):
     monkeypatch.setattr(manager, "Manager", SimpleNamespace(current_model_manager=SimpleNamespace(
         get_model=lambda username: {"username": username, "id": MODEL_ID})))
     sent = []
-    monkeypatch.setattr(action_runner, "run", lambda cmd, input=None, **k: sent.append(input))
+    monkeypatch.setattr(action_runner.runner, "run", lambda cmd, input=None, **k: sent.append(input))
 
     def media(items):
         script_mod.after_download_action_script(USERNAME, items)
