@@ -348,7 +348,10 @@ def url_helper(urls):
     out.extend(args.get("file", []) or [])
     out.extend(args.get("url", []) or [])
     out.extend(urls or [])
-    return map(str.strip, out)
+    # a file saved as UTF-8 with a BOM (Notepad's default) starts its first
+    # line with U+FEFF, which str.strip() keeps and the anchored link
+    # patterns don't match
+    return (str(url).replace("\ufeff", "").strip() for url in out)
 
 
 def get_profile_helper(value):

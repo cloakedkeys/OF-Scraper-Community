@@ -74,11 +74,20 @@ def id_seconds(item_id):
 
 
 async def _posts_by_account(c, ids):
-    """``{account id: [post dicts]}`` for the posts ``post?ids=`` returns."""
+    """``{account id: [post dicts]}`` for the posts ``post?ids=`` returns.
+
+    A post missing from every response is logged. One that came back
+    without a creator is logged as that, not also as missing."""
     out = {}
+    returned = set()
     for start in range(0, len(ids), POST_IDS_BATCH):
         batch = ids[start : start + POST_IDS_BATCH]
         response = await api.get_json(c, f"post?ids={','.join(batch)}") or {}
+        returned.update(
+            str(raw.get("id"))
+            for raw in response.get("posts") or []
+            if raw.get("id") is not None
+        )
         authors = {
             str(raw.get("id")): str(raw.get("accountId"))
             for raw in response.get("posts") or []
@@ -91,7 +100,6 @@ async def _posts_by_account(c, ids):
                 log.info(f"Fansly post {post['id']}: no creator in the response, skipped")
                 continue
             out.setdefault(account_id, []).append(post)
-    returned = {str(p["id"]) for posts in out.values() for p in posts}
     for missing in (i for i in ids if i not in returned):
         log.warning(f"Fansly returned no post {missing}: deleted, or not visible to this account")
     return out

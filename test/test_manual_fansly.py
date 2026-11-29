@@ -257,6 +257,29 @@ def test_posts_of_two_creators_go_to_two_collections_and_missing_posts_are_skipp
     ]
 
 
+def test_a_post_without_a_creator_is_not_also_reported_missing(caplog):
+    def route(path, query):
+        if path == "post":
+            post = _post(11, 901, 501)
+            del post["accountId"]
+            return envelope(
+                {
+                    "posts": [post],
+                    "accountMedia": [_account_media(501, 901)],
+                    "accountMediaBundles": [],
+                }
+            )
+        raise AssertionError(f"unexpected Fansly call {path}")
+
+    with caplog.at_level(logging.INFO, logger="shared"):
+        found = asyncio.run(
+            fansly_manual.collections(["https://fansly.com/post/11"], FakeSession(route))
+        )
+    assert found == {}
+    assert "post 11: no creator in the response" in caplog.text
+    assert "returned no post 11" not in caplog.text
+
+
 def test_many_links_are_asked_for_in_batches():
     asked = []
 
@@ -431,6 +454,14 @@ def test_fansly_links_without_site_use_fansly_for_that_download(command):
     assert command.auth == ["fansly"]
     assert command.updates == ["fansly", None]
     assert command.args.site is None
+    assert command.downloads[0][:2] == (CREATOR, CREATOR_ID)
+
+
+def test_a_fansly_link_after_a_bom_uses_fansly(command):
+    # the first line of a -f file saved as UTF-8 with a BOM (Notepad's default)
+    command.args.file = ["\ufeff" + FANSLY_LINK]
+    manual.manual_download([])
+    assert command.auth == ["fansly"]
     assert command.downloads[0][:2] == (CREATOR, CREATOR_ID)
 
 
