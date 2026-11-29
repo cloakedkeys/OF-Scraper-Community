@@ -1,3 +1,5 @@
+import logging
+
 import ofscraper.managers.manager as manager
 import ofscraper.scripts.runner as runner
 import ofscraper.utils.settings as settings
@@ -8,7 +10,8 @@ def final_script(summary=None):
     and the run record (run_record.py) as ``summary``."""
     name = "final script"
     script_path = settings.get_settings().post_script
-    if not runner.script_ready(script_path, name):
+    # INFO, as before the shared runner: it runs once, at the end of the run
+    if not runner.script_ready(script_path, name, dry_run_level=logging.INFO):
         return
 
     def payload():

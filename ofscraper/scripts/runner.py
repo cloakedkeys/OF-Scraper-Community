@@ -17,14 +17,16 @@ from ofscraper.utils.system.subprocess import async_run, run
 log = logging.getLogger("shared")
 
 
-def script_ready(script_path, name, skip_in_dry_run=True):
+def script_ready(script_path, name, skip_in_dry_run=True, dry_run_level=logging.DEBUG):
     """True when the script is set, exists and, if skip_in_dry_run, this
-    isn't a dry run."""
+    isn't a dry run. dry_run_level is the level of the line saying a dry run
+    skipped it: a script that runs once can say so at INFO, one that runs
+    for every media item stays at DEBUG."""
     if not script_path:
         log.debug(f"{name.capitalize()} is disabled; skipping execution")
         return False
     if skip_in_dry_run and dry_run.active():
-        log.debug(f"Dry run: not running the {name}")
+        log.log(dry_run_level, f"Dry run: not running the {name}")
         return False
     if not os.path.exists(script_path):
         log.info(
