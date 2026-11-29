@@ -1,25 +1,41 @@
 """A setting a test sets with monkeypatch doesn't stay in of_env's cache for
 the next test in the worker (see _restore_config_cache in conftest.py).
 
-The two tests run in this order. The first is a worker's first settings read
-made while OFSC_DATABASE_URL is set; the second must find SQLite, as the
-tests after it that work on user_data.db files do.
+The check needs two tests run one after the other in the same process, so it
+runs config_cache_isolation_steps.py in its own pytest, without xdist.
 """
 
-import ofscraper.db.operations_.wrapper as wrapper
-import ofscraper.db.postgres as postgres
-import ofscraper.utils.of_env as of_env_settings
+import pathlib
+import subprocess
+import sys
 
-URL = "postgresql://scraper:secret@db.example:5432/library"
+import pytest
 
-
-def test_a_first_read_with_a_database_url_set(monkeypatch):
-    # as in a new worker: nothing read yet
-    of_env_settings._cached_settings = None
-    monkeypatch.setenv(postgres.URL_KEY, URL)
-    assert wrapper.backend_for({}) is postgres.POSTGRES
+STEPS = pathlib.Path(__file__).with_name("config_cache_isolation_steps.py")
 
 
-def test_the_next_test_does_not_see_that_url():
-    assert postgres.url() == ""
-    assert wrapper.backend_for({}) is wrapper.SQLITE
+@pytest.mark.slow
+def test_a_url_set_in_one_test_does_not_reach_the_next(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:xdist",
+            "-p",
+            "no:randomly",
+            "-p",
+            "no:cacheprovider",
+            "-o",
+            "addopts=",
+            "-q",
+            str(STEPS),
+        ],
+        cwd=STEPS.parent.parent,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 passed" in result.stdout
