@@ -58,7 +58,7 @@ def test_deleted_log_file_path_with_brackets(monkeypatch, tmp_path):
 
 def test_profile_names_with_brackets(monkeypatch):
     con, buf = _console()
-    monkeypatch.setattr(shared_console, "get_console", lambda: con)
+    monkeypatch.setattr(shared_console, "get_other_console", lambda: con)
     monkeypatch.setattr(
         profile_tools.profile_data, "get_profile_names", lambda: [TRICKY]
     )

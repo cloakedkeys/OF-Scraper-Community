@@ -222,7 +222,7 @@ def modify_active_prompt(args):
 
 
 def modify_promo_prompt(args):
-    console = console_.get_console()
+    console = console_.get_other_console()
     answer = {}
     if (
         args.current_price is not None
@@ -336,7 +336,7 @@ def modify_promo_prompt(args):
 
 
 def modify_prices_prompt(args):
-    console = console_.get_console()
+    console = console_.get_other_console()
     if args.free_trial:
         console.print(inspect.cleandoc("""
             [bold yellow]Free trial is True

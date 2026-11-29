@@ -17,7 +17,7 @@ from ofscraper.prompts.promptConvert import prompt
 
 def model_details(prompt_):
     selected = prompt_.content_control.selection["value"]
-    console.get_console().print(
+    console.get_other_console().print(
         inspect.cleandoc(
             f"""
         ========================================================================================================================================
@@ -63,7 +63,7 @@ def model_details(prompt_):
 
 
 def price_info(prompt_):
-    console.get_console().print(
+    console.get_other_console().print(
         inspect.cleandoc(
             f"""
 ========================================================================================================================================
@@ -94,7 +94,7 @@ PRESS ENTER TO RETURN
 
 
 def sort_info(prompt_):
-    console.get_console().print(
+    console.get_other_console().print(
         inspect.cleandoc(
             f"""
 ========================================================================================================================================
@@ -117,7 +117,7 @@ def model_funct(prompt):
         # _get_choices shows the filter menu, so keep stdout visible
         choices = _get_choices()
         if len(choices) == 0:
-            console.get_console().print("Current filters returned zero models")
+            console.get_other_console().print("Current filters returned zero models")
             continue
         with stdout.nostdout():
             selectedSet = set(
@@ -219,7 +219,7 @@ Default Black Lists : {config_data.get_default_blacklist() or 'No Default List S
 
 
 def get_current_filters(prompt_):
-    console.get_console().print(
+    console.get_other_console().print(
         inspect.cleandoc(
             f"""
 ========================================================================================================================================

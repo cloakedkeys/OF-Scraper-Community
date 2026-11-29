@@ -28,29 +28,35 @@ currentProfile = None
 
 
 def print_profiles() -> list:
+    """The profile menu's list. A prompt follows it, so it prints through the
+    never-quiet console: hidden, the menu would wait with nothing shown."""
     import ofscraper.utils.console as console_
 
-    console = console_.get_console()
+    console = console_.get_other_console()
     console.print("\n\nCurrent Profiles\n")
     profile_fmt = "Profile: [cyan]{}"
     for name in profile_data.get_profile_names():
         console.print(profile_fmt.format(escape_text(name)))
     console.print("\n")
-    print_current_profile()
-    print_default_profile()
+    print_current_profile(console)
+    print_default_profile(console)
 
 
 
-def print_current_profile():
-    import ofscraper.utils.console as console
+def print_current_profile(console=None):
+    """console: where to print; by default the one for the output level."""
+    import ofscraper.utils.console as console_
 
+    console = console or console_.get_console()
     current_profile = profile_data.get_active_profile()
-    console.get_console().print("Active profile: [cyan]{}[/cyan]".format(escape_text(current_profile)))
-def print_default_profile():
-    import ofscraper.utils.console as console
+    console.print("Active profile: [cyan]{}[/cyan]".format(escape_text(current_profile)))
+def print_default_profile(console=None):
+    """console: where to print; by default the one for the output level."""
+    import ofscraper.utils.console as console_
 
+    console = console or console_.get_console()
     current_profile = profile_data.get_current_config_profile()
-    console.get_console().print("Default config profile: [cyan]{}[/cyan]".format(escape_text(current_profile)))
+    console.print("Default config profile: [cyan]{}[/cyan]".format(escape_text(current_profile)))
 
 
 def profile_name_fixer(input):

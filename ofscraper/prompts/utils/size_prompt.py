@@ -161,5 +161,5 @@ def ask_size(
             error = check(size)
         if error is None:
             return size
-        console.get_console().print(f"[bold red]{error} Enter it again.[/bold red]")
+        console.get_other_console().print(f"[bold red]{error} Enter it again.[/bold red]")
         number = amount
