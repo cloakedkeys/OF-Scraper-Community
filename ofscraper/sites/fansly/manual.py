@@ -1,6 +1,7 @@
 """Fansly side of ``ofscraper manual``: download posts from their links.
 
-A link is ``fansly.com/post/<id>`` (with or without the scheme or www, a
+A link is ``fansly.com/post/<id>`` (with or without the scheme, on any
+subdomain such as www. or m., with or without a port, with or without a
 query string or a trailing slash), or a bare post id. The posts are fetched
 with ``post?ids=`` (``api.posts_by_id``, which also fetches the media the
 response leaves out), grouped by the account that made them, and put in one
@@ -16,10 +17,12 @@ from ofscraper.sites.fansly import api, normalize
 
 log = logging.getLogger("shared")
 
-POST_URL = re.compile(
-    r"^(?:https?://)?(?:www\.)?fansly\.com/post/(\d+)/?(?:[?#].*)?$", re.IGNORECASE
-)
-FANSLY_URL = re.compile(r"^(?:https?://)?(?:www\.)?fansly\.com(?:[/?#]|$)", re.IGNORECASE)
+# fansly.com or any subdomain of it (www., m., ...), with an optional port;
+# a look-alike such as notfansly.com or fansly.com.example doesn't match
+_HOST = r"^(?:https?://)?(?:[a-z0-9-]+\.)*fansly\.com(?::\d+)?"
+_END = r"/?(?:[?#].*)?$"
+POST_URL = re.compile(_HOST + r"/post/(\d+)" + _END, re.IGNORECASE)
+FANSLY_URL = re.compile(_HOST + r"(?:[/?#]|$)", re.IGNORECASE)
 BARE_ID = re.compile(r"^\d+$")
 # post?ids= takes a list; small batches keep each call well inside its limit
 POST_IDS_BATCH = 10
