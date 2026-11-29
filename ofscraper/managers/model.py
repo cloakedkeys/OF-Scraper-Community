@@ -499,7 +499,9 @@ class ModelManager:
                     if choice in prompt_actions:
                         new_args = prompt_actions[choice](new_args)
                     elif choice == "reset_filters":
-                        new_args = resetUserFilters()
+                        # reset the copy, or the list check below compares
+                        # the live args with themselves and never re-fetches
+                        new_args = resetUserFilters(new_args)
                     elif choice == "reset_list":
                         new_args.userlist = ["main"]
                         new_args.blacklist = [""]

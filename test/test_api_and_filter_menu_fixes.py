@@ -1,6 +1,6 @@
-"""Small correctness fixes from #862: the highlight count log, the current
-price fallback, args restored after a failed fetch or menu action, and each
-response's JSON read once."""
+"""The highlight count log, the current price fallback, args after a failed
+fetch or menu action, reset filters re-fetching, and each response's JSON
+read once."""
 
 import asyncio
 import contextlib
@@ -14,6 +14,7 @@ import ofscraper.commands.scraper.actions.like.like as like
 import ofscraper.data.api.highlights as highlights
 import ofscraper.data.api.profile as profile
 import ofscraper.managers.model as model
+import ofscraper.utils.args.mutators.user as user_mutators
 import ofscraper.utils.settings as settings
 from ofscraper.classes.of.models import Model
 
@@ -91,6 +92,18 @@ def test_a_failed_menu_action_commits_nothing(monkeypatch, args):
     _menu(monkeypatch, ["sort", "model_list"]).setfilter()
     assert args.updates == []
     assert args.state["args"].usernames == ["kept"]
+
+
+def test_reset_filters_refetches_when_it_clears_the_lists(monkeypatch, args):
+    args.state["args"].userlist = ["vip"]
+    # as in a run, the args reset reads are the live ones
+    monkeypatch.setattr(user_mutators.read_args, "retriveArgs", lambda: args.state["args"])
+    mm = _menu(monkeypatch, ["reset_filters", "model_list"])
+    fetches = []
+    monkeypatch.setattr(mm, "_fetch_all_subs", lambda **k: fetches.append(k))
+    mm.setfilter()
+    assert args.state["args"].userlist == []
+    assert fetches == [{"force_refetch": True, "reset": True}]
 
 
 def test_a_menu_error_before_the_copy_is_reported_not_raised(monkeypatch, args):
