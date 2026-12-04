@@ -39,16 +39,18 @@ import ofscraper.utils.events as events
 log = logging.getLogger("shared")
 
 INSTALL_HINT = (
-    'OnlyFans livestreams are recorded with a Chromium browser. Install it with: '
+    "OnlyFans livestreams are recorded with Playwright's managed Chromium "
+    '(not a regular system browser or Firefox). Install it with: '
     'pip install "{dist}[live]" (or uv/pipx the same way), then '
     "playwright install chromium"
 )
 
 
 FROZEN_HINT = (
-    "OnlyFans livestreams are recorded with a Chromium browser, which the "
-    "standalone download doesn't include: use the pip, uv or pipx install to "
-    "record them."
+    "OnlyFans livestreams are recorded with Playwright's managed Chromium, "
+    "which the standalone download doesn't bundle (installing Chrome or "
+    "Chromium on your system won't enable it): use the pip, uv or pipx "
+    "install to record OnlyFans livestreams."
 )
 
 
