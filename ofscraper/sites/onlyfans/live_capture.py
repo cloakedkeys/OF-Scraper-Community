@@ -49,18 +49,19 @@ INSTALL_HINT = (
 FROZEN_HINT = (
     "OnlyFans livestreams are recorded with Playwright's managed Chromium, "
     "which the standalone download doesn't bundle (installing Chrome or "
-    "Chromium on your system won't enable it): use the pip, uv or pipx "
-    "install to record OnlyFans livestreams."
+    "Chromium on your system won't enable it). To record OnlyFans "
+    "livestreams, install the Python version instead (for example with uv: "
+    'uv tool install "{dist}[live]" --with-executables-from playwright, '
+    "then playwright install chromium)."
 )
 
 
 def install_hint() -> str:
     """INSTALL_HINT for the installed package (datawhores publishes it as ``ofscraper``)."""
-    if getattr(sys, "frozen", False):
-        return FROZEN_HINT  # pip can't add a package to the standalone download
     from ofscraper.__version__ import __dist_name__
 
-    return INSTALL_HINT.format(dist=__dist_name__)
+    template = FROZEN_HINT if getattr(sys, "frozen", False) else INSTALL_HINT
+    return template.format(dist=__dist_name__)
 
 DRAIN_SECONDS = 5
 LIVE_CHECK_SECONDS = 60
