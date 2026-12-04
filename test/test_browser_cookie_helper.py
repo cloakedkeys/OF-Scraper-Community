@@ -73,10 +73,12 @@ def test_browser_cookie_helper_without_requests(monkeypatch):
     assert auth["user_agent"] == "ua"
 
 
-def test_browser_cookie_helper_keeps_existing_values(monkeypatch):
+def test_browser_cookie_helper_overwrites_stale_cookies_and_picks_non_empty_uid(monkeypatch):
     jar = http.cookiejar.CookieJar()
     jar.set_cookie(_cookie("sess", "from-browser"))
-    jar.set_cookie(_cookie("auth_id", "from-browser-id"))
+    jar.set_cookie(_cookie("auth_id", "222"))
+    jar.set_cookie(_cookie("auth_uid_", ""))
+    jar.set_cookie(_cookie("auth_uid_222", "new-uid"))
     monkeypatch.setattr(
         auth_prompt.browser_cookie3, "firefox", lambda domain_name: jar, raising=False
     )
@@ -84,11 +86,61 @@ def test_browser_cookie_helper_keeps_existing_values(monkeypatch):
     monkeypatch.setattr(auth_prompt.prompts, "user_agent_prompt", lambda current: current)
     monkeypatch.setattr(auth_prompt.console, "get_other_console", lambda: SimpleNamespace(print=lambda *a, **k: None))
 
-    auth = {"sess": "already-set", "auth_id": "", "auth_uid": "", "x-bc": "x", "user_agent": "u"}
-    auth_prompt.browser_cookie_helper(auth, "Firefox")
+    auth = {"sess": "stale-sess", "auth_id": "111", "auth_uid": "stale-uid", "x-bc": "x", "user_agent": "u"}
+    result = auth_prompt.browser_cookie_helper(auth, "Firefox")
 
-    assert auth["sess"] == "already-set"
-    assert auth["auth_id"] == "from-browser-id"
+    assert result["sess"] == "from-browser"
+    assert result["auth_id"] == "222"
+    assert result["auth_uid"] == "new-uid"
+
+
+def test_browser_cookie_helper_returns_none_when_no_cookies_found(monkeypatch, tmp_path):
+    import pytest
+    import ofscraper.utils.auth.make as auth_make
+
+    auth_path = tmp_path / "auth.json"
+    printed = []
+    monkeypatch.setattr(auth_make.common_paths, "get_auth_file", lambda: auth_path)
+    monkeypatch.setattr(auth_prompt.browser_cookie3, "firefox", lambda domain_name="": [], raising=False)
+    monkeypatch.setattr(
+        auth_prompt.console,
+        "get_other_console",
+        lambda: SimpleNamespace(print=lambda *a, **k: printed.append(" ".join(map(str, a)))),
+    )
+    monkeypatch.setattr(
+        auth_prompt.prompts,
+        "xbc_prompt",
+        lambda current: pytest.fail("should not prompt for x-bc when cookies were not extracted"),
+    )
+
+    result = auth_make._make_auth_attempt({}, "Firefox")
+    assert result is None
+    assert not auth_path.exists()
+    assert any("Firefox" in line for line in printed)
+
+
+def test_browser_cookie_helper_handles_extraction_error(monkeypatch, tmp_path):
+    import ofscraper.utils.auth.make as auth_make
+
+    auth_path = tmp_path / "auth.json"
+    printed = []
+
+    def fail(domain_name=""):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(auth_make.common_paths, "get_auth_file", lambda: auth_path)
+    monkeypatch.setattr(auth_prompt.browser_cookie3, "firefox", fail, raising=False)
+    monkeypatch.setattr(
+        auth_prompt.console,
+        "get_other_console",
+        lambda: SimpleNamespace(print=lambda *a, **k: printed.append(" ".join(map(str, a)))),
+    )
+
+    result = auth_make._make_auth_attempt({}, "Firefox")
+    assert result is None
+    assert not auth_path.exists()
+    assert any("Firefox" in line for line in printed)
+
 
 
 def test_browser_choice_fills_the_saved_auth_layout(monkeypatch):
