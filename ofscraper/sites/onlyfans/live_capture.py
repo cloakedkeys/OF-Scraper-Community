@@ -51,8 +51,8 @@ FROZEN_HINT = (
     "which the standalone download doesn't bundle (installing Chrome or "
     "Chromium on your system won't enable it). To record OnlyFans "
     "livestreams, install the Python version instead (for example with uv: "
-    'uv tool install "{dist}[live]" --with-executables-from playwright, '
-    "then playwright install chromium)."
+    'uv tool install "{dist}"); the first --live run at a terminal offers '
+    "to install Playwright and Chromium for you."
 )
 
 
