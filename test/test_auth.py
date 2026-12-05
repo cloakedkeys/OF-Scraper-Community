@@ -325,4 +325,3 @@ def test_auth_schema_strips_cookie_name_prefixes():
     assert cleaned["auth_id"] == "42"
     assert cleaned["auth_uid"] == "99"
 
-

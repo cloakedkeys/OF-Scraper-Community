@@ -6,6 +6,8 @@ import importlib
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 import ofscraper.utils.auth.utils.prompt as auth_prompt
 
 
@@ -116,7 +118,6 @@ def test_browser_cookie_helper_uses_only_this_accounts_uid(monkeypatch):
 
 
 def test_browser_cookie_helper_returns_none_when_no_cookies_found(monkeypatch, tmp_path):
-    import pytest
     import ofscraper.utils.auth.make as auth_make
 
     auth_path = tmp_path / "auth.json"
