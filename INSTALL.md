@@ -25,7 +25,9 @@ This fork's package is **`ofscraper-community`**. [datawhores/OF-Scraper](https:
 
 OnlyFans livestreams use Agora WebRTC (there is no direct HLS URL like Fansly), so OF-Scraper opens the stream page in **Playwright's managed Chromium** (`playwright install chromium`) and records the video and audio tracks in-page. It does not use a regular system browser (Chrome, Edge, Brave) or Firefox.
 
-At a terminal, the first `--live` run offers to install Playwright and its Chromium automatically, and the first run with `OFSC_DATABASE_URL` set offers to install the PostgreSQL driver where it's missing (the daemon, cron and `sudo` runs print the install command instead). To install the `live` extra by hand (for example when `OFSC_INSTALL_EXTRAS=False`), uv and pipx need Playwright's `playwright` command exposed on your `PATH`:
+At a terminal, the first `--live` run offers to install Playwright and its Chromium automatically, and the first run with `OFSC_DATABASE_URL` set offers to install the PostgreSQL driver where it's missing (the daemon, cron and `sudo` runs print the install command instead). The PostgreSQL driver also comes with the install on most systems, so the `live` and `postgres` extras are only needed where that offer is turned off (`OFSC_INSTALL_EXTRAS=False`), declined, not made, or fails.
+
+To install the `live` extra by hand, uv and pipx need Playwright's `playwright` command exposed on your `PATH`:
 
 | Tool | Install | Then |
 |---|---|---|
