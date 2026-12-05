@@ -35,7 +35,6 @@ def restoreConsole():
         pass
 
 
-
 def closeThreadExecutor():
     try:
         import ofscraper.commands.scraper.actions.utils.globals as common_globals

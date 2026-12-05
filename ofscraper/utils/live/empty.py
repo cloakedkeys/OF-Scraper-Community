@@ -24,4 +24,3 @@ def prompt_live():
         stop_live()
         if not interrupted:
             start_live(old_render, refresh=True)
-

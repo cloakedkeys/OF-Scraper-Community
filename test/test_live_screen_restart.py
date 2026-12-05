@@ -295,4 +295,3 @@ def test_exit_shutdown_stops_live_and_restores_cursor(shared, monkeypatch, metho
 
     assert live_mod.live is None or not live_mod.live.is_started
     assert cursor_calls and cursor_calls[-1] is True
-

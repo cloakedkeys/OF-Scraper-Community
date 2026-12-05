@@ -48,7 +48,6 @@ def stop_live_screen(clear=False):
                 clear_tasks_by_name(clear)
 
 
-
 SCREENS = {
     "download": {
         "layout": get_download_group,
