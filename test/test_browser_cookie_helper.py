@@ -94,6 +94,27 @@ def test_browser_cookie_helper_overwrites_stale_cookies_and_picks_non_empty_uid(
     assert result["auth_uid"] == "new-uid"
 
 
+def test_browser_cookie_helper_uses_only_this_accounts_uid(monkeypatch):
+    # the old auth.json value and another account's auth_uid_<id> cookie
+    # both belong to someone else: without auth_uid_<auth_id>, it's empty
+    jar = http.cookiejar.CookieJar()
+    jar.set_cookie(_cookie("sess", "from-browser"))
+    jar.set_cookie(_cookie("auth_id", "222"))
+    jar.set_cookie(_cookie("auth_uid_333", "other-account-uid"))
+    monkeypatch.setattr(
+        auth_prompt.browser_cookie3, "firefox", lambda domain_name: jar, raising=False
+    )
+    monkeypatch.setattr(auth_prompt.prompts, "xbc_prompt", lambda current: current)
+    monkeypatch.setattr(auth_prompt.prompts, "user_agent_prompt", lambda current: current)
+    monkeypatch.setattr(auth_prompt.console, "get_other_console", lambda: SimpleNamespace(print=lambda *a, **k: None))
+
+    auth = {"sess": "stale-sess", "auth_id": "111", "auth_uid": "stale-uid", "x-bc": "x", "user_agent": "u"}
+    result = auth_prompt.browser_cookie_helper(auth, "Firefox")
+
+    assert result["auth_id"] == "222"
+    assert result["auth_uid"] == ""
+
+
 def test_browser_cookie_helper_returns_none_when_no_cookies_found(monkeypatch, tmp_path):
     import pytest
     import ofscraper.utils.auth.make as auth_make
