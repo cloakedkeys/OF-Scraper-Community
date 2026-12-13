@@ -454,3 +454,34 @@ def test_type_options_match_the_area_folders_downloads_use():
     assert {"wall", "dms", "old"} <= names
     for area in naming_check.POST_AREAS:
         assert naming_check.type_name(posts_.responsetype_folder(area, config=config)) in names
+
+
+# ---------------------------------------------------------------- forbidden_characters
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [(None, "remove"), ("remove", "remove"), ("Replace", "replace"), ("look-alike", "remove")],
+)
+def test_forbidden_characters_is_remove_or_replace(config_json, value, expected):
+    options = {} if value is None else {"forbidden_characters": value}
+    assert config_json(**options).forbidden_characters == expected
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [("remove", "Q&A what.jpg"), ("replace", "Q&A： what？.jpg")],
+)
+def test_forbidden_characters_in_a_caption(config_json, names_env, mode, expected):
+    config_json(forbidden_characters=mode, space_replacer=" ", file_format="{text}.{ext}")
+    item = evening_post(text="Q&A: what?").all_media[0]
+    assert asyncio.run(placeholder.Placeholders(item, "jpg").createfilename()) == expected
+
+
+def test_replace_keeps_names_free_of_forbidden_characters(config_json, names_env):
+    config_json(forbidden_characters="replace", space_replacer=" ", file_format="{text}.{ext}")
+    # OnlyFans captions are HTML: a literal < or > comes escaped
+    item = evening_post(text='a&lt;b&gt;c:d"e/f\\g|h?i*j').all_media[0]
+    name = asyncio.run(placeholder.Placeholders(item, "jpg").createfilename())
+    assert not naming_check.names.has_forbidden(name.removesuffix(".jpg"))
+    assert name == "a＜b＞c：d＂e⧸f⧹g｜h？i＊j.jpg"
