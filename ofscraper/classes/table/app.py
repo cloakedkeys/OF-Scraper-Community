@@ -658,6 +658,7 @@ class InputApp(App):
         setattr(self, f"{prefix}_page", min(total_pages, max(1, current_page)))
         if prefix == "main":
             self.set_page()
+            self.update_search_info()
         elif prefix == "post":
             self.set_post_page()
             self.update_post_search_info()
