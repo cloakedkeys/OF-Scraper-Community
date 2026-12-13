@@ -19,7 +19,7 @@ from ofscraper.commands.scraper.actions.download.managers.fansly_stream_download
     FanslyStreamDownloadManager,
 )
 from ofscraper.commands.scraper.actions.download.run import consumer, download
-from ofscraper.commands.scraper.actions.download.utils import silent
+from ofscraper.commands.scraper.actions.download.utils import nfo, silent
 from ofscraper.commands.scraper.actions.download.utils.desc import desc
 from ofscraper.commands.scraper.actions.download.utils.refresh import (
     fansly_refresher,
@@ -159,7 +159,16 @@ async def download_process(username, model_id, medialist, posts):
     values = await process_dicts(username, model_id, medialist, posts)
     # off the event loop: it hashes the files it is about to delete
     await asyncio.to_thread(remove_downloads_with_hashes, username, model_id)
+    await write_nfo(username, model_id)
     return values
+
+
+async def write_nfo(username, model_id):
+    """With --nfo, after the duplicates are removed: an .nfo for each of
+    the creator's downloaded videos that has none. Not after a stop."""
+    if settings.get_settings().nfo and not stop.requested.is_set():
+        # off the event loop: it reads the database and writes files
+        await asyncio.to_thread(nfo.write_nfo, username, model_id)
 
 
 @run

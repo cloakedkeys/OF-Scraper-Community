@@ -37,7 +37,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 
 | Command | Summary |
 |---|---|
-| [Main program (no command)](#main-program-no-command) (112 options) | OF-Scraper Options |
+| [Main program (no command)](#main-program-no-command) (113 options) | OF-Scraper Options |
 | [`manual`](#manual) (54 options) | Manually download media by providing a list of URLs or IDs |
 | [`msg_check`](#msg_check) (54 options) | Produces a media table from messages with filterable entries and quick downloads |
 | [`story_check`](#story_check) (52 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
@@ -63,7 +63,7 @@ Run `OF-Scraper [OPTIONS] [COMMAND] [COMMAND OPTIONS]`.
 
 ### Main program (no command)
 
-**Options:** 112 · **`--help` summary:** OF-Scraper Options
+**Options:** 113 · **`--help` summary:** OF-Scraper Options
 
 Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Then `Manager.pick()` calls `commands/scraper/scraper.main()`, which cleans temp files and the database and checks the CDM. After that, the run goes one of these ways:
 
@@ -799,6 +799,16 @@ Download ONLY text files, skipping all media
 Also turns on `--text`. Text files are written and media is skipped.
 
 **Dest:** `text_only` · **Defined in:** `ofscraper/utils/args/parse/arguments/check.py`, `ofscraper/utils/args/parse/arguments/post_content.py`
+
+#### `--nfo`
+
+**Type:** flag · **Default:** off · **Commands:** main program
+
+Write an .nfo file (caption, date, creator) next to each downloaded video, for Jellyfin, Kodi and Emby
+
+After each creator's downloads, writes an `.nfo` file next to each of the creator's downloaded videos that has none, for Jellyfin, Kodi and Emby. It holds the post's caption (the start of it as the title, or the file name when there's no caption), its date and the creator's name. It is read from the creator's database, so videos saved by earlier runs get one too. An `.nfo` already there is kept. Photos are skipped. Nothing is written in a dry run or after a stop.
+
+**Dest:** `nfo` · **Defined in:** `ofscraper/utils/args/parse/arguments/post_content.py`
 
 #### `--mass-only` (`metadata`)
 
