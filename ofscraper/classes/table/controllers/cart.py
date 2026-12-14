@@ -56,7 +56,8 @@ class CartController:
 
     # --- media rows ---
     def toggle_media(self, row) -> bool:
-        """Add or remove one media row. False if it can't go in the cart."""
+        """Add or remove one media row. False when it didn't change: it can't
+        go in the cart, or it's downloading."""
         if not is_eligible_media(row):
             return False
         current = row["download_cart"]
@@ -64,6 +65,8 @@ class CartController:
             row["download_cart"] = ADDED
         elif current == ADDED:
             row["download_cart"] = EMPTY
+        else:
+            return False
         return True
 
     def add(self, rows: list) -> bool:
