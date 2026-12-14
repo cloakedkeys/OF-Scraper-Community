@@ -1588,6 +1588,11 @@ test = [
     { name = "ruff" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "aiofiles", specifier = "~=25.1.0" },
@@ -1639,6 +1644,9 @@ requires-dist = [
     { name = "xxhash", specifier = "~=4.1.0" },
 ]
 provides-extras = ["dev", "docs", "ffmpeg", "live", "postgres", "test"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ruff", specifier = ">=0.17.4" }]
 
 [[package]]
 name = "packaging"
