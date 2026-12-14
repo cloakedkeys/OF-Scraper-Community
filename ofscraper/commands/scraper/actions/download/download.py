@@ -4,6 +4,7 @@ import pathlib
 from functools import partial
 
 import ofscraper.classes.placeholder as placeholder
+import ofscraper.commands.scraper.actions.download.utils.nfo as nfo
 import ofscraper.commands.scraper.actions.utils.globals as common_globals
 import ofscraper.managers.manager as manager
 import ofscraper.sites as sites
@@ -19,7 +20,7 @@ from ofscraper.commands.scraper.actions.download.managers.fansly_stream_download
     FanslyStreamDownloadManager,
 )
 from ofscraper.commands.scraper.actions.download.run import consumer, download
-from ofscraper.commands.scraper.actions.download.utils import nfo, silent
+from ofscraper.commands.scraper.actions.download.utils import silent
 from ofscraper.commands.scraper.actions.download.utils.desc import desc
 from ofscraper.commands.scraper.actions.download.utils.refresh import (
     fansly_refresher,
