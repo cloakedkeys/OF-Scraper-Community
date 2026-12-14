@@ -38,7 +38,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 | Command | Summary |
 |---|---|
 | [Main program (no command)](#main-program-no-command) (113 options) | OF-Scraper Options |
-| [`manual`](#manual) (54 options) | Manually download media by providing a list of URLs or IDs |
+| [`manual`](#manual) (55 options) | Manually download media by providing a list of URLs or IDs |
 | [`msg_check`](#msg_check) (54 options) | Produces a media table from messages with filterable entries and quick downloads |
 | [`story_check`](#story_check) (52 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
 | [`paid_check`](#paid_check) (54 options) | Produces a media table from purchases with filterable entries and quick downloads |
@@ -76,7 +76,7 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `manual`
 
-**Options:** 54 · **`--help` summary:** Manually download media by providing a list of URLs or IDs
+**Options:** 55 · **`--help` summary:** Manually download media by providing a list of URLs or IDs
 
 `ofscraper manual -u URL...` or `-f FILE` (one is required). Downloads specific posts, given as OnlyFans URLs (post, chat message, story, highlight) or bare post ids. A bare id is looked up on the timeline, then in that creator's purchases. On a Fansly run it takes Fansly post links (`fansly.com/post/<id>`) or bare post ids instead, and conversation links (`fansly.com/messages/<conversation>`: every message of that conversation within `--after`/`--before`, after the usual media filters) or the `fansly.com/messages/<conversation>/<message>` links earlier versions saved for one message (only that message). Without `--site`, the links decide the site for that download: all `onlyfans.com` links run on OnlyFans, all `fansly.com` links on Fansly, whatever the profile's `site.json` says (it isn't changed); bare ids name no site: given with links, they follow the links' site (so they are looked up there), else the profile's; links for both sites stop the run before the auth check with exit code 2, to be run separately or with `--site`. With `--site`, links for the other site are skipped with a warning, and when every link is for the other site the run stops with exit code 2. It forces `force_all`, so existing files are downloaded again. It writes posts and media to the creator's `user_data.db` and media under `save_location`, then runs the after-download script.
 
@@ -802,7 +802,7 @@ Also turns on `--text`. Text files are written and media is skipped.
 
 #### `--nfo`
 
-**Type:** flag · **Default:** off · **Commands:** main program
+**Type:** flag · **Default:** off · **Commands:** main program, `manual`
 
 Write an .nfo file (caption, date, creator) next to each downloaded video, for Jellyfin, Kodi and Emby
 

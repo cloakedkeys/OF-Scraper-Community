@@ -8,6 +8,7 @@ migration code.
 
 import asyncio
 import contextlib
+import pathlib
 import sqlite3
 import xml.etree.ElementTree as ET
 
@@ -230,3 +231,96 @@ def test_with_nfo_a_creators_downloads_end_with_the_nfo_files(after_downloads):
 
 def test_without_nfo_none_are_written(after_downloads):
     assert after_downloads(False) == []
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def test_control_characters_are_left_out_so_the_file_parses(db, tmp_path):
+    video = saved(tmp_path, "clip.mp4")
+    add_post(db, 10, "line\x0bbreak &#11;and\x01 more")
+    add_media(db, 1, 10, video)
+
+    write(db)
+    assert read(video)[1]["plot"] == "linebreak and more"
+
+
+def test_a_date_that_cant_be_read_leaves_out_premiered_only(db, tmp_path):
+    video = saved(tmp_path, "clip.mp4")
+    add_post(db, 10, "caption", date="not a date")
+    add_media(db, 1, 10, video)
+    with contextlib.closing(sqlite3.connect(db)) as conn:
+        conn.execute("UPDATE medias SET posted_at = 'not a date'")
+        conn.commit()
+
+    assert write(db) == 1
+    fields = read(video)[1]
+    assert fields["plot"] == "caption" and "premiered" not in fields
+
+
+def test_one_file_that_fails_does_not_stop_the_others(db, tmp_path, monkeypatch):
+    first, second = saved(tmp_path, "a.mp4"), saved(tmp_path, "b.mp4")
+    add_post(db, 10, "caption")
+    add_media(db, 1, 10, first)
+    add_media(db, 2, 10, second)
+    real = nfo._write
+
+    def fail_first(path, *a):
+        if path.name == "a.mp4":
+            raise RuntimeError("boom")
+        return real(path, *a)
+
+    monkeypatch.setattr(nfo, "_write", fail_first)
+    assert write(db) == 1
+    assert second.with_suffix(".nfo").exists()
+
+
+def test_a_write_that_fails_leaves_no_file_behind(db, tmp_path, monkeypatch):
+    video = saved(tmp_path, "clip.mp4")
+    add_post(db, 10, "caption")
+    add_media(db, 1, 10, video)
+
+    def disk_full(self, file, *a, **k):
+        pathlib.Path(file).write_text("<?xml")  # cut off part way
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(nfo.ET.ElementTree, "write", disk_full)
+    assert write(db) == 0
+    assert list(video.parent.iterdir()) == [video]
+
+
+def test_paragraphs_keep_a_line_break_between_them(db, tmp_path):
+    video = saved(tmp_path, "clip.mp4")
+    add_post(db, 10, "<p>First</p><p>Second</p><div>Third</div>")
+    add_media(db, 1, 10, video)
+
+    write(db)
+    assert read(video)[1]["plot"] == "First\nSecond\nThird"
+
+
+def test_a_fansly_caption_is_plain_text(db, tmp_path, monkeypatch):
+    import ofscraper.sites as sites
+
+    monkeypatch.setattr(sites, "is_fansly", lambda: True)
+    video = saved(tmp_path, "clip.mp4")
+    add_post(db, 10, "<3 you > Tom &amp; Jerry")
+    add_media(db, 1, 10, video)
+
+    write(db)
+    assert read(video)[1]["plot"] == "<3 you > Tom &amp; Jerry"
+
+
+def test_a_stopped_run_writes_none(after_downloads, monkeypatch):
+    from ofscraper.commands.scraper.actions.download import stop
+
+    monkeypatch.setattr(stop.requested, "is_set", lambda: True)
+    assert after_downloads(True) == []
+
+
+def test_manual_takes_nfo(monkeypatch):
+    import sys
+
+    from ofscraper.utils.args.main import parse_args
+
+    monkeypatch.setattr(sys, "argv", ["ofscraper", "manual", "-u", "1", "--nfo"])
+    assert parse_args().nfo is True

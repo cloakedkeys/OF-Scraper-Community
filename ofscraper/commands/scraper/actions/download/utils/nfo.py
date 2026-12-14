@@ -8,6 +8,7 @@ have been edited in the media app.
 
 import html
 import logging
+import os
 import pathlib
 import re
 import xml.etree.ElementTree as ET
@@ -15,11 +16,14 @@ import xml.etree.ElementTree as ET
 import arrow
 
 import ofscraper.db.operations_.media as media_db
+import ofscraper.sites as sites
 import ofscraper.utils.dry_run as dry_run
 
 log = logging.getLogger("shared")
 
 MAX_TITLE = 80  # letters of the caption used as the title
+# characters XML 1.0 can't hold: a file with one fails to parse
+NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def write_nfo(username, model_id, **db) -> int:
@@ -48,7 +52,7 @@ def write_nfo(username, model_id, **db) -> int:
         text = (texts.get(row["post_id"]) or {}).get("text")
         try:
             _write(path, username, _plain(text), row["posted_at"] or row["created_at"])
-        except OSError as E:
+        except Exception as E:  # one file never stops the others or the run
             log.warning(f"{username}: .nfo for {path} not written: {E}")
             continue
         written += 1
@@ -68,9 +72,24 @@ def _video_file(row):
 
 
 def _plain(text):
-    """The caption as plain text: OnlyFans captions are HTML."""
-    text = re.sub(r"<br\s*/?>", "\n", text or "", flags=re.IGNORECASE)
-    return html.unescape(re.sub(r"<[^>]*>", "", text)).strip()
+    """The caption as plain text. OnlyFans captions are HTML; Fansly's are
+    plain text already, so a "<3 you >" there is what was written."""
+    text = text or ""
+    if not sites.is_fansly():
+        # a <br> or the end of a paragraph is a line break
+        text = re.sub(
+            r"<br\s*/?>|</(?:p|div|li|h[1-6])>", "\n", text, flags=re.IGNORECASE
+        )
+        text = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return NOT_XML.sub("", text).strip()
+
+
+def _date(value):
+    """YYYY-MM-DD, or None when the database's date can't be read."""
+    try:
+        return arrow.get(value).format("YYYY-MM-DD") if value else None
+    except (ValueError, TypeError, arrow.parser.ParserError):
+        return None
 
 
 def _write(path, username, text, date):
@@ -78,7 +97,7 @@ def _write(path, username, text, date):
     fields = [
         ("title", title),
         ("plot", text),
-        ("premiered", arrow.get(date).format("YYYY-MM-DD") if date else None),
+        ("premiered", _date(date)),
         ("studio", username),
         ("tag", username),
     ]
@@ -87,6 +106,12 @@ def _write(path, username, text, date):
         if value:
             ET.SubElement(movie, tag).text = value
     ET.indent(movie)
-    ET.ElementTree(movie).write(
-        path.with_suffix(".nfo"), encoding="utf-8", xml_declaration=True
-    )
+    # written whole or not at all: a cut-off .nfo would be skipped forever,
+    # as the next run only writes the ones that are missing
+    nfo = path.with_suffix(".nfo")
+    part = nfo.with_name(nfo.name + ".part")
+    try:
+        ET.ElementTree(movie).write(part, encoding="utf-8", xml_declaration=True)
+        os.replace(part, nfo)
+    finally:
+        part.unlink(missing_ok=True)
