@@ -350,6 +350,7 @@ def _merged_nfo(monkeypatch, argv, config_value):
         ([], True, True),
         # a config.json edited by hand may hold the text
         ([], "true", True),
+        ([], "false", False),
         (["--nfo"], False, True),
         (["--nfo"], True, True),
     ],
@@ -366,6 +367,20 @@ def test_nfo_is_off_by_default():
 
     with of_env.builtin_defaults():
         assert config_data.get_nfo(config={}) is False
+
+
+def test_ofsc_nfo_turns_it_on_without_a_config_entry(monkeypatch):
+    import ofscraper.utils.config.data as config_data
+    import ofscraper.utils.of_env.of_env as of_env
+
+    with of_env.builtin_defaults():
+        real_getattr = of_env.getattr
+        monkeypatch.setattr(
+            of_env,
+            "getattr",
+            lambda key, *a, **k: True if key == "NFO" else real_getattr(key, *a, **k),
+        )
+        assert config_data.get_nfo(config={}) is True
 
 
 @pytest.mark.parametrize(
