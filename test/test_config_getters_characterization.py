@@ -403,7 +403,7 @@ EXPECTED_GETTERS = {
     "get_block_ads": (166, "78fead4ec1ca7144"),
     "get_skip_unavailable_content": (166, "4e72972e29925cd3"),
     "get_verify_all_integrity": (166, "46f2b559a75fcef2"),
-    "get_photo_preview_fallback": (166, "a0512522a15ddbe1"),
+    "get_photo_preview_fallback": (166, "9e93085b0489b80b"),
 }
 
 
@@ -578,15 +578,15 @@ def _schema_results(path):
 # and type_options sections (#850), file_options.forbidden_characters:
 # remove (#959) and download_options.photo_preview_fallback (false)
 EXPECTED_SCHEMA = {
-    "false": "bd2046523fadfa19",
-    "empty": "bd2046523fadfa19",
-    "empty:written": "bd2046523fadfa19",
-    "flat_legacy": "7134a66ccf7cf83e",
-    "flat_legacy:written": "7134a66ccf7cf83e",
-    "nested_legacy": "b0a7a548f26dfe0f",
-    "nested_legacy:written": "b0a7a548f26dfe0f",
-    "explicit_falsy": "4821ca0d70be9e96",
-    "explicit_falsy:written": "4821ca0d70be9e96",
+    "false": "bcf5b1e832d49acb",
+    "empty": "bcf5b1e832d49acb",
+    "empty:written": "bcf5b1e832d49acb",
+    "flat_legacy": "92ad8b1db81c80d2",
+    "flat_legacy:written": "92ad8b1db81c80d2",
+    "nested_legacy": "10c9b4d9b1b2d7f4",
+    "nested_legacy:written": "10c9b4d9b1b2d7f4",
+    "explicit_falsy": "141cacd4827e61f7",
+    "explicit_falsy:written": "141cacd4827e61f7",
 }
 
 
