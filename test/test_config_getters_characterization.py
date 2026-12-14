@@ -176,6 +176,10 @@ GETTER_PATHS = {
     "get_rotate_logs": ["rotate_logs", "advanced_options.rotate_logs"],
     "get_sanitizeDB": ["sanitize_text", "advanced_options.sanitize_text"],
     "get_textType": ["text_type_default", "file_options.text_type_default"],
+    "get_forbidden_characters": [
+        "forbidden_characters",
+        "file_options.forbidden_characters",
+    ],
     "get_TempDir": ["temp_dir", "advanced_options.temp_dir"],
     "get_filename_collision": [
         "filename_collision",
@@ -389,6 +393,8 @@ EXPECTED_GETTERS = {
     "get_rotate_logs": (166, "d1be220bf0aaec16"),
     "get_sanitizeDB": (166, "d278d06c49ae2110"),
     "get_textType": (166, "0c8fc144f2a029de"),
+    # file_options.forbidden_characters (#959)
+    "get_forbidden_characters": (166, "c0e5ba099a4fa924"),
     "get_TempDir": (166, "660c4409002ec9ae"),
     "get_filename_collision": (166, "70646025830a0396"),
     "get_truncation": (166, "c47fe1c30e91f54e"),
@@ -569,18 +575,18 @@ def _schema_results(path):
 
 # flat_legacy sets its key mode; the others take the default, now manual;
 # every file gains script_options.alert_script (null) and empty live_options
-# and type_options sections (#850), and download_options.photo_preview_fallback
-# (true)
+# and type_options sections (#850), file_options.forbidden_characters:
+# remove (#959) and download_options.photo_preview_fallback (true)
 EXPECTED_SCHEMA = {
-    "false": "4b0c1f288226e48e",
-    "empty": "4b0c1f288226e48e",
-    "empty:written": "4b0c1f288226e48e",
-    "flat_legacy": "84118b91a3ac6836",
-    "flat_legacy:written": "84118b91a3ac6836",
-    "nested_legacy": "e02169db4efa773f",
-    "nested_legacy:written": "e02169db4efa773f",
-    "explicit_falsy": "456221dfbb663feb",
-    "explicit_falsy:written": "456221dfbb663feb",
+    "false": "bcf5b1e832d49acb",
+    "empty": "bcf5b1e832d49acb",
+    "empty:written": "bcf5b1e832d49acb",
+    "flat_legacy": "92ad8b1db81c80d2",
+    "flat_legacy:written": "92ad8b1db81c80d2",
+    "nested_legacy": "10c9b4d9b1b2d7f4",
+    "nested_legacy:written": "10c9b4d9b1b2d7f4",
+    "explicit_falsy": "141cacd4827e61f7",
+    "explicit_falsy:written": "141cacd4827e61f7",
 }
 
 
