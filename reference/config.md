@@ -173,7 +173,7 @@ Whether `textlength` counts `letter`s or `word`s, matched without regard to case
 
 **Default:** `"remove"` · **Env default:** [`FORBIDDEN_CHARACTERS_DEFAULT`](env.md#forbidden_characters_default) · **Read by:** `get_forbidden_characters()` in `ofscraper/utils/config/data.py`
 
-What happens to the characters a Windows file name can't hold (`< > : " / \ | ? *`), in captions, labels and the rest of the name. `remove` drops them. `replace` puts a full-width look-alike in each one's place (`：` for `:`, `？` for `?`), so `Q&A: what?` keeps its punctuation. Control characters, and the `;` captions drop, are removed either way. Matched without regard to case; any other value falls back to the default. A `naming_script` that sets the name itself is left alone.
+What happens to the characters a Windows file name can't hold (`< > : " / \ | ? *`) in captions and labels, and in the rest of the name to the ones this system can't hold: all of them on Windows, only `/` on macOS and Linux (where a `:` from a date format stays). `remove` drops them. `replace` puts a full-width look-alike in each one's place (`：` for `:`, `？` for `?`), so `Q&A: what?` keeps its punctuation. Control characters, and the `;` captions drop, are removed either way. Matched without regard to case; any other value falls back to the default. A `naming_script` that sets the name itself is left alone.
 
 ### `file_options.truncation_default`
 

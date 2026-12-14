@@ -485,3 +485,39 @@ def test_replace_keeps_names_free_of_forbidden_characters(config_json, names_env
     name = asyncio.run(placeholder.Placeholders(item, "jpg").createfilename())
     assert not naming_check.names.has_forbidden(name.removesuffix(".jpg"))
     assert name == "a＜b＞c：d＂e⧸f⧹g｜h？i＊j.jpg"
+
+
+def test_replace_keeps_encoded_slashes_too(config_json, names_env):
+    config_json(forbidden_characters="replace", space_replacer=" ", file_format="{text}.{ext}")
+    item = evening_post(text="a&#47;b&#92;..&#92;c").all_media[0]
+    assert asyncio.run(placeholder.Placeholders(item, "jpg").createfilename()) == "a⧸b⧹..⧹c.jpg"
+
+
+@pytest.mark.parametrize("mode", ["remove", "replace"])
+def test_control_characters_and_semicolons_are_removed_either_way(config_json, names_env, mode):
+    config_json(forbidden_characters=mode, space_replacer=" ", file_format="{text}.{ext}")
+    item = evening_post(text="a;b&#1;c").all_media[0]
+    assert asyncio.run(placeholder.Placeholders(item, "jpg").createfilename()) == "abc.jpg"
+
+
+@pytest.mark.parametrize("mode, expected", [("remove", "ab"), ("replace", "a：b")])
+def test_a_label_gets_the_same_treatment(config_json, mode, expected):
+    config_json(forbidden_characters=mode)
+    assert naming_check.names.clean_label("a:b") == expected
+
+
+@pytest.mark.parametrize(
+    "windows, expected", [(True, "12：00⧸x"), (False, "12:00⧸x")]
+)
+def test_the_rest_of_the_name_replaces_what_the_system_cant_hold(config_json, windows, expected):
+    config_json(forbidden_characters="replace")
+    assert naming_check.names.strip_forbidden("12:00/x", windows=windows) == expected
+
+
+def test_the_environment_sets_the_default(config_json, monkeypatch):
+    real = of_env.getattr
+    monkeypatch.setattr(
+        of_env, "getattr",
+        lambda key, *a, **k: "replace" if key == "FORBIDDEN_CHARACTERS_DEFAULT" else real(key, *a, **k),
+    )
+    assert config_json().forbidden_characters == "replace"
