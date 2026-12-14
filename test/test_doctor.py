@@ -1167,3 +1167,32 @@ def test_each_override_save_folder_is_checked(home, tmp_path):
     assert not [r for r in report.results if r["check"] == "free-space limit (live_options)"]
     # an entry that doesn't move the save folder adds no check
     assert not [r for r in report.results if "type_options.text" in r["check"]]
+
+
+# ---------------------------------------------------------------- ssl_verify (#952)
+
+
+@pytest.mark.parametrize(
+    "value, said",
+    [
+        (None, "custom"),
+        ("custom", "custom"),
+        ("Default", "default"),
+        ("false", "off"),
+        ("0", "off"),
+        (False, "custom"),  # an old true/false setting: a run treats it as custom
+    ],
+)
+def test_ssl_verify_that_a_run_knows_passes(home, value, said):
+    write_config(home, {} if value is None else {"advanced_options": {"ssl_verify": value}})
+    status, detail = result(doctor.run(), "ssl_verify")
+    assert status == "PASS" and detail.startswith(said)
+
+
+@pytest.mark.parametrize("value", ["flase", "true", " false", "disabled"])
+def test_ssl_verify_a_run_would_use_as_custom_warns(home, value):
+    write_config(home, {"advanced_options": {"ssl_verify": value}})
+    status, detail = result(doctor.run(), "ssl_verify")
+    assert status == "WARN"
+    assert repr(value) in detail and "used as custom" in detail
+    assert "Advanced Options" in detail
