@@ -576,7 +576,7 @@ def _schema_results(path):
 # flat_legacy sets its key mode; the others take the default, now manual;
 # every file gains script_options.alert_script (null) and empty live_options
 # and type_options sections (#850), file_options.forbidden_characters:
-# remove (#959) and download_options.photo_preview_fallback (false)
+# remove (#959) and download_options.photo_preview_fallback (true)
 EXPECTED_SCHEMA = {
     "false": "bcf5b1e832d49acb",
     "empty": "bcf5b1e832d49acb",
