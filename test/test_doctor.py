@@ -11,6 +11,7 @@ import pytest
 import ofscraper.__main__ as entrypoint
 import ofscraper.commands.doctor as doctor
 import ofscraper.db.postgres as postgres
+import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.system.ffmpeg as ffmpeg
 
 SECRET = "s3cret-value-that-must-not-show-0123456789"
@@ -32,10 +33,11 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv(postgres.URL_KEY, raising=False)
-    # the shell's own defaults would change what these tests expect
-    for name in ("OFSC_FFMPEG_DEFAULT", "OFSC_SSL_VALIDATION_DEFAULT", "SSL_VALIDATION_DEFAULT"):
-        monkeypatch.delenv(name, raising=False)
-    return home
+    monkeypatch.delenv("OFSC_FFMPEG_DEFAULT", raising=False)
+    # the shell's own defaults (OFSC_SSL_VALIDATION_DEFAULT...) would change
+    # what these tests expect; they're read once, so hidden and read again
+    with of_env.builtin_defaults():
+        yield home
 
 
 def config_dir(home):
