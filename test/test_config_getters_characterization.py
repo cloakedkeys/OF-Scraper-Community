@@ -197,6 +197,10 @@ GETTER_PATHS = {
         "verify_all_integrity",
         "download_options.verify_all_integrity",
     ],
+    "get_photo_preview_fallback": [
+        "photo_preview_fallback",
+        "download_options.photo_preview_fallback",
+    ],
 }
 
 VALUES = [
@@ -399,6 +403,7 @@ EXPECTED_GETTERS = {
     "get_block_ads": (166, "78fead4ec1ca7144"),
     "get_skip_unavailable_content": (166, "4e72972e29925cd3"),
     "get_verify_all_integrity": (166, "46f2b559a75fcef2"),
+    "get_photo_preview_fallback": (166, "a0512522a15ddbe1"),
 }
 
 
@@ -570,18 +575,18 @@ def _schema_results(path):
 
 # flat_legacy sets its key mode; the others take the default, now manual;
 # every file gains script_options.alert_script (null) and empty live_options
-# and type_options sections (#850), and file_options.forbidden_characters:
-# remove (#959)
+# and type_options sections (#850), file_options.forbidden_characters:
+# remove (#959) and download_options.photo_preview_fallback (false)
 EXPECTED_SCHEMA = {
-    "false": "e0314cf76efdf82b",
-    "empty": "e0314cf76efdf82b",
-    "empty:written": "e0314cf76efdf82b",
-    "flat_legacy": "886c4e2591ba0594",
-    "flat_legacy:written": "886c4e2591ba0594",
-    "nested_legacy": "686b338581d1931b",
-    "nested_legacy:written": "686b338581d1931b",
-    "explicit_falsy": "97ccd2c3b01932e0",
-    "explicit_falsy:written": "97ccd2c3b01932e0",
+    "false": "bd2046523fadfa19",
+    "empty": "bd2046523fadfa19",
+    "empty:written": "bd2046523fadfa19",
+    "flat_legacy": "7134a66ccf7cf83e",
+    "flat_legacy:written": "7134a66ccf7cf83e",
+    "nested_legacy": "b0a7a548f26dfe0f",
+    "nested_legacy:written": "b0a7a548f26dfe0f",
+    "explicit_falsy": "4821ca0d70be9e96",
+    "explicit_falsy:written": "4821ca0d70be9e96",
 }
 
 
