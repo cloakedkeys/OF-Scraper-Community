@@ -32,7 +32,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.delenv(postgres.URL_KEY, raising=False)
-    monkeypatch.delenv("OFSC_FFMPEG_DEFAULT", raising=False)
+    # the shell's own defaults would change what these tests expect
+    for name in ("OFSC_FFMPEG_DEFAULT", "OFSC_SSL_VALIDATION_DEFAULT", "SSL_VALIDATION_DEFAULT"):
+        monkeypatch.delenv(name, raising=False)
     return home
 
 
