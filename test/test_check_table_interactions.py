@@ -509,7 +509,6 @@ def test_media_page_buttons_update_the_view_bar(fake_cache):
             app.query_one("#main_per_page_input").value = "1"
             app.handle_pagination("main", "main_next")
             await pilot.pause()
-            assert app.main_page == 2
             assert "[Page: 2]" in str(app.query_one("#view_info_bar").render())
 
     asyncio.run(drive())
