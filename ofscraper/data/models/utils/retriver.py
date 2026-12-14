@@ -62,8 +62,21 @@ async def get_via_main_list(count):
     )
     out.extend(active_subscriptions)
     out.extend(expired_subscriptions)
-    models_objects = list(map(lambda x: models.Model(x), out))
+    models_objects = list(map(lambda x: models.Model(x), _first_per_creator(out)))
     return models_objects
+
+
+def _first_per_creator(subscriptions):
+    """One entry per creator: the first. The lists are read active, then
+    expired, then user lists, so a creator OnlyFans also lists as expired
+    keeps the active subscription instead of the old expiry date (#955)."""
+    seen = set()
+    first = []
+    for sub in subscriptions:
+        if sub["id"] not in seen:
+            seen.add(sub["id"])
+            first.append(sub)
+    return first
 
 
 async def get_via_list(count):
@@ -81,7 +94,7 @@ async def get_via_list(count):
     out.extend(expired_subscriptions)
     out.extend(other_subscriptions)
     black_list = await lists.get_blacklist()
-    models_objects = list(map(lambda x: models.Model(x), out))
+    models_objects = list(map(lambda x: models.Model(x), _first_per_creator(out)))
     # -u names the list doesn't have, such as a creator's old name, are
     # looked up one by one (#662). One already listed gets the name instead.
     usernames = settings.get_settings().usernames
