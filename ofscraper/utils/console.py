@@ -1,6 +1,7 @@
 import contextlib
 import os
 import sys
+import threading
 
 from rich.console import Console
 from rich.theme import Theme
@@ -37,6 +38,13 @@ theme = Theme(
     }
 )
 
+# fd -> [writers, the mode before the first of them]: both consoles write to
+# the same terminal from different threads, so the mode is put back only
+# when the last writer is done, never under one still writing
+_writers = {}
+_writers_lock = threading.Lock()
+
+
 @contextlib.contextmanager
 def blocking_writes(file):
     """Make `file` blocking while it's written to, then put its mode back.
@@ -53,19 +61,29 @@ def blocking_writes(file):
         return
     try:
         fd = file.fileno()
-        blocking = os.get_blocking(fd)
+        with _writers_lock:
+            if fd in _writers:
+                _writers[fd][0] += 1
+            else:
+                blocking = os.get_blocking(fd)
+                if not blocking:
+                    os.set_blocking(fd, True)
+                _writers[fd] = [1, blocking]
     except (AttributeError, OSError, ValueError):
         # not a real file (a test's StringIO), or already closed
         yield
         return
-    if not blocking:
-        os.set_blocking(fd, True)
     try:
         yield
     finally:
-        if not blocking:
-            with contextlib.suppress(OSError):
-                os.set_blocking(fd, False)
+        with _writers_lock:
+            entry = _writers[fd]
+            entry[0] -= 1
+            if not entry[0]:
+                del _writers[fd]
+                if not entry[1]:
+                    with contextlib.suppress(OSError):
+                        os.set_blocking(fd, False)
 
 
 class BlockingWriteConsole(Console):

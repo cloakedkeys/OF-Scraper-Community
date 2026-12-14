@@ -44,7 +44,9 @@ def terminal():
                 time.sleep(0.005)
                 continue
             except OSError:
-                break  # the app's end was closed
+                break  # the app's end was closed (Linux)
+            if not chunk:
+                break  # the app's end was closed (macOS and BSD)
             drained.append(len(chunk))
 
     thread = threading.Thread(target=drain, daemon=True)
@@ -56,8 +58,18 @@ def terminal():
     os.close(reader)
 
 
+def _all_read(drained):
+    """Every row reached the terminal (the pty ends each line in two characters)."""
+    deadline = time.monotonic() + 10
+    while sum(drained) < 3000 * (len(ROW) + 2) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return sum(drained) >= 3000 * (len(ROW) + 2)
+
+
 def _redraw(file):
-    console = console_.SharedConsole(theme=console_.theme, file=file, force_terminal=True, width=200)
+    console = console_.SharedConsole(
+        theme=console_.theme, file=file, force_terminal=True, width=200
+    )
     console.quiet = False
     with console:
         for _ in range(3000):
@@ -72,6 +84,7 @@ def test_a_large_redraw_waits_for_a_non_blocking_terminal(terminal):
     _redraw(file)
 
     file.flush()
+    assert _all_read(drained)
     # the caller's mode is put back after each write
     assert os.get_blocking(file.fileno()) is False
 
@@ -97,3 +110,29 @@ def test_a_redraw_after_a_prompt_under_uvloop_is_written(terminal):
     _redraw(file)
 
     file.flush()
+    assert _all_read(drained)
+
+
+def test_one_writer_finishing_leaves_the_mode_to_another_still_writing(terminal):
+    file, _ = terminal
+    fd = file.fileno()
+    os.set_blocking(fd, False)
+
+    first = console_.blocking_writes(file)
+    second = console_.blocking_writes(file)  # the other console, another thread
+    first.__enter__()
+    second.__enter__()
+    first.__exit__(None, None, None)
+    assert os.get_blocking(fd) is True  # the second is still writing
+    second.__exit__(None, None, None)
+    assert os.get_blocking(fd) is False
+
+
+def test_a_file_that_is_not_a_terminal_is_written_as_is():
+    import io
+
+    stream = io.StringIO()
+    console = console_.BlockingWriteConsole(file=stream, width=40)
+    console.print("a row")
+    assert stream.getvalue() == "a row\n"
+    assert console_._writers == {}
