@@ -100,6 +100,85 @@ def select_streams(online: list, usernames=None, excluded=None) -> list:
     return [s for s in out if matches(s, wanted)]
 
 
+def normalize_target_names(names) -> list[str]:
+    """Normalize username/id target inputs into sorted, unique lowercase strings."""
+    if names is None:
+        return []
+    raw_list = [names] if isinstance(names, str) else list(names)
+    cleaned = set()
+    for raw in raw_list:
+        clean = str(raw or "").strip().lstrip("@").lower()
+        if clean and clean != "all":
+            cleaned.add(clean)
+    return sorted(cleaned)
+
+
+def _merge_aliases(existing, incoming) -> list[str]:
+    merged = []
+    seen = set()
+    for source in (existing, incoming):
+        if not source:
+            continue
+        items = [source] if isinstance(source, str) else list(source)
+        for alias in items:
+            text = str(alias or "").strip()
+            key = text.lower()
+            if text and key not in seen:
+                seen.add(key)
+                merged.append(text)
+    return merged
+
+
+def merge_targets(*target_groups, excluded=None) -> list[dict]:
+    """Merge target dicts by accountId, preserving ``looked_up_as`` aliases."""
+    skip = username_keys(normalize_target_names(excluded))
+    merged: dict[str, dict] = {}
+    for group in target_groups:
+        for item in group or ():
+            if not isinstance(item, dict):
+                continue
+            raw_id = item.get("accountId")
+            username = item.get("username")
+            if raw_id is None and not username:
+                continue
+            aliases = _merge_aliases(None, item.get("looked_up_as"))
+            key = str(raw_id) if raw_id is not None else str(username).strip().lower()
+            existing = merged.get(key)
+            if existing is None:
+                entry = {
+                    "username": username or str(raw_id),
+                }
+                if raw_id is not None:
+                    entry["accountId"] = raw_id
+                if aliases:
+                    entry["looked_up_as"] = aliases
+                if item.get("explicit"):
+                    entry["explicit"] = True
+                merged[key] = entry
+            else:
+                combined_aliases = _merge_aliases(existing.get("looked_up_as"), aliases)
+                if combined_aliases:
+                    existing["looked_up_as"] = combined_aliases
+                if item.get("explicit"):
+                    existing["explicit"] = True
+    # excluded only after merging: an alias can arrive in a later group
+    return [
+        t for t in merged.values()
+        if not skip
+        or not (
+            matches_account(t["username"], t.get("accountId"), skip)
+            or not skip.isdisjoint(username_keys(t.get("looked_up_as") or ()))
+        )
+    ]
+
+
+def emit_targets(site: str, *target_groups, excluded=None) -> list[dict]:
+    """Merge target groups, emit ``live_poll`` (``state='targets'``), and return them."""
+    targets = merge_targets(*target_groups, excluded=excluded)
+    events.emit_sync("live_poll", state="targets", site=site, targets=targets)
+    return targets
+
+
 # ------------------------------------------------------------------ watcher
 
 class LiveWatcher:
@@ -136,16 +215,12 @@ class LiveWatcher:
         self.extra_usernames = (
             None
             if extra_usernames is None
-            else {
-                str(u).strip().lower()
-                for u in extra_usernames
-                if str(u).strip() and str(u).strip().upper() != "ALL"
-            }
+            else set(normalize_target_names(extra_usernames))
         )
         self.excluded_usernames = (
             None
             if excluded_usernames is None
-            else {str(u).strip().lower() for u in excluded_usernames if str(u).strip()}
+            else set(normalize_target_names(excluded_usernames))
         )
         self.active = {}
         self.max_seen = 0
@@ -157,6 +232,8 @@ class LiveWatcher:
         self._last_online = {}
         self._wake = None
         self._force_poll = False
+        # names added again: their lookup misses are forgotten on the next poll
+        self.readded = set()
 
     def effective_scope(self, opts: dict):
         """Return ``(include_following, extra_names, active_usernames, excluded)``
@@ -167,18 +244,11 @@ class LiveWatcher:
         include_following = wants_all_usernames(raw_u) if w_inc is None else bool(w_inc)
         w_extra = getattr(self, "extra_usernames", None)
         if w_extra is None:
-            extra_list = [raw_u] if isinstance(raw_u, str) else list(raw_u or [])
-            extra_names = sorted(
-                {
-                    str(u).strip().lower()
-                    for u in extra_list
-                    if str(u).strip() and str(u).strip().upper() != "ALL"
-                }
-            )
+            extra_names = normalize_target_names(raw_u)
         else:
             extra_names = sorted(w_extra)
         w_excl = getattr(self, "excluded_usernames", None)
-        excluded = raw_ex if w_excl is None else w_excl
+        excluded = normalize_target_names(raw_ex) if w_excl is None else sorted(w_excl)
         active_usernames = None if include_following else extra_names
         return include_following, extra_names, active_usernames, excluded
 
@@ -326,6 +396,7 @@ class LiveWatcher:
                 continue
             self.extra_usernames.add(clean)
             self.excluded_usernames.discard(clean)
+            self.readded.add(clean)
             # the accounts the typed text stands for: the stopped creators it
             # names (by account id, or by the name they were last live under)
             # and the removed creators whose account id it is
@@ -350,6 +421,11 @@ class LiveWatcher:
                     # check again as soon as it has, not on the next interval
                     self._pending_resume.add(key_str)
         self.request_poll()
+
+    def take_readded(self) -> set:
+        """The names added since the last call, whose lookups start afresh."""
+        names, self.readded = self.readded, set()
+        return names
 
     def remove_username(self, username: str, account_id=None):
         if self.extra_usernames is None:
@@ -665,6 +741,54 @@ def count_misses(misses: dict, tried, missing) -> None:
         misses[name] = misses.get(name, 0) + 1
         if misses[name] == 3:
             log.warning(f"Still can't look up {name} for livestreams; trying again every 10th check")
+
+
+LOOKUP_RETRY_PERIOD = 10
+
+
+def prune_misses(misses: dict, active, keep=()) -> None:
+    """Forget the misses of names no longer looked up (removed, excluded or
+    found live another way), so their lookup rows go too."""
+    wanted = {str(n).lower() for n in active or ()} | set(keep)
+    for name in [n for n in misses if n not in wanted]:
+        del misses[name]
+
+
+def emit_lookup_backoffs(site: str, sources, shown: set, skip=()) -> None:
+    """Emit ``live_poll`` (``state='backoff'``) with every name a lookup
+    missed, from ``sources`` of ``(misses, poll)``, and the names shown
+    before that aren't missed any more. ``shown`` is kept between calls."""
+    current, keys = [], set()
+    polls = [0]
+    for misses, poll in sources:
+        polls.append(int(poll or 0))
+        for name, count in sorted((misses or {}).items()):
+            if name in skip or count <= 0:
+                continue
+            keys.add(name)
+            current.append(
+                {
+                    "name": name,
+                    "misses": count,
+                    "poll": int(poll or 0),
+                    "period": LOOKUP_RETRY_PERIOD,
+                    # from the 3rd miss on: lookup_due() lets one through on
+                    # every 10th poll, which doesn't end the backoff
+                    "backed_off": count >= 3,
+                }
+            )
+    cleared = sorted(shown - keys)
+    shown.clear()
+    shown.update(keys)
+    if current or cleared:
+        events.emit_sync(
+            "live_poll",
+            state="backoff",
+            site=site,
+            poll=max(polls),
+            lookup_backoffs=current,
+            cleared_lookups=cleared,
+        )
 
 
 def _resolve_live_jitter(s) -> float:

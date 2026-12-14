@@ -21,22 +21,27 @@ STATUS_ORDER = {
     "online": 5,
     "stopped": 6,
     "failed": 7,
-    "ended": 8,
-    "offline": 9,
+    # after failed: not a stream, a name the lookups can't find
+    "backoff": 8,
+    "missing": 8,
+    "ended": 9,
+    "offline": 10,
 }
 
 STATUS_STYLE = {
-    "recording": ("RECORDING", "bold bright_green"),
-    "joining": ("JOINING", "bold cyan"),
-    "retrying": ("RETRYING", "bold bright_yellow"),
-    "remuxing": ("REMUXING", "bold deep_sky_blue1"),
-    "stopping": ("STOPPING...", "bold orange1"),
-    "queued": ("QUEUED", "bold gold1"),
-    "online": ("ONLINE", "bold medium_spring_green"),
-    "stopped": ("STOPPED (LIVE)", "bold violet"),
-    "ended": ("ENDED", "dim white"),
-    "failed": ("FAILED", "bold red"),
-    "offline": ("OFFLINE", "dim white"),
+    "recording": ("●", "RECORDING", "bold bright_green"),
+    "joining": ("●", "JOINING", "bold cyan"),
+    "retrying": ("●", "RETRYING", "bold bright_yellow"),
+    "remuxing": ("●", "REMUXING", "bold deep_sky_blue1"),
+    "stopping": ("●", "STOPPING...", "bold orange1"),
+    "queued": ("●", "QUEUED", "bold gold1"),
+    "online": ("●", "ONLINE", "bold medium_spring_green"),
+    "stopped": ("●", "STOPPED (LIVE)", "bold violet"),
+    "ended": ("■", "ENDED", "dim white"),
+    "failed": ("✕", "FAILED", "bold red"),
+    "backoff": ("⏳", "BACKOFF", "bold dark_orange"),
+    "missing": ("?", "MISSING", "bold yellow"),
+    "offline": ("○", "MONITORING", "dim white"),
 }
 
 # Action buttons come first on every row for instant one-click access
@@ -45,7 +50,7 @@ COLUMNS = (
     ("act_toggle", "Rec", 11),
     ("act_remove", "Remove", 10),
     ("act_folder", "Folder", 10),
-    ("status", "Status", 16),
+    ("status", "Status", 18),
     ("site", "Site", 10),
     ("uptime", "Uptime", 11),
     ("saved", "Saved", 12),
@@ -117,8 +122,8 @@ def sort_key_for_entry(entry: StreamRowState, sort_key: str, now_wall: float):
 def format_cells(
     entry: StreamRowState, now_wall: float, *, chat_enabled: bool
 ) -> dict[str, Text]:
-    badge, badge_style = STATUS_STYLE.get(
-        entry.status, (entry.status.upper(), "bold white")
+    dot, badge, badge_style = STATUS_STYLE.get(
+        entry.status, ("•", entry.status.upper(), "bold white")
     )
     speed_txt = (
         f"{_fmt_bytes(entry.speed_bps)}/s"
@@ -153,8 +158,13 @@ def format_cells(
     return {
         "act_toggle": toggle_cell,
         "act_remove": Text("[Remove]", style="bold red"),
-        "act_folder": Text("[Folder]", style="bold cyan"),
-        "status": Text(f"[{badge}]", style=badge_style),
+        # a name the lookups can't find has no recordings to open
+        "act_folder": (
+            Text("—", style="dim white")
+            if entry.status in {"backoff", "missing"}
+            else Text("[Folder]", style="bold cyan")
+        ),
+        "status": Text(f"{dot} [{badge}]", style=badge_style),
         "username": Text(entry.username, style="bold medium_spring_green"),
         "site": Text(entry.site, style="bold deep_sky_blue1"),
         "uptime": Text(
@@ -191,6 +201,7 @@ def format_telemetry(
     max_concurrent: int,
     online_cnt: int,
     queued: int,
+    monitored: int = 0,
     stopping: bool,
     poll_state: str,
     paused: bool,
@@ -231,7 +242,7 @@ def format_telemetry(
     )
     mid = (
         f"[bold ansi_blue]Slots:[/bold ansi_blue] [bold bright_green]{recording}[/bold bright_green] / {max_concurrent} active  "
-        f"| Online: [bold medium_spring_green]{online_cnt}[/bold medium_spring_green]  | Queued: {queued}\n"
+        f"| Online: [bold medium_spring_green]{online_cnt}[/bold medium_spring_green]  | Queued: {queued}  | Monitored: {monitored}\n"
         f"[bold ansi_blue]Poll:[/bold ansi_blue]  {poll_badge}{err_line}"
     )
     right = (
