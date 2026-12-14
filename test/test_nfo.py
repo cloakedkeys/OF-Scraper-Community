@@ -320,7 +320,9 @@ def test_a_stopped_run_writes_none(after_downloads, monkeypatch):
 def test_manual_takes_nfo(monkeypatch):
     import sys
 
-    from ofscraper.utils.args.main import parse_args
+    import ofscraper.utils.args.main as args_main
 
     monkeypatch.setattr(sys, "argv", ["ofscraper", "manual", "-u", "1", "--nfo"])
-    assert parse_args().nfo is True
+    # parsed only: saved, they'd be every later test's arguments
+    monkeypatch.setattr(args_main.write_args, "setArgs", lambda args: None)
+    assert args_main.parse_args().nfo is True
