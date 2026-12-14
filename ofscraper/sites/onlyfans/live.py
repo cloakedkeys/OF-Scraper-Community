@@ -70,11 +70,32 @@ def live_subscriptions(pages: list) -> list:
                 continue
             username = user.get("username")
             uid = user.get("id")
-            if uid is None:
-                uid = username
+            if uid is None and username:
+                # the same key all_subscriptions and merge_targets give it
+                uid = username.lower()
             if uid is None or not username or uid in seen:
                 continue
             seen.add(uid)
+            out.append({"accountId": uid, "username": username})
+    return out
+
+
+def all_subscriptions(pages: list) -> list:
+    """All subscriptions from scraped active-subscription pages."""
+    out = []
+    seen = set()
+    for page in pages or ():
+        for user in page or ():
+            if not isinstance(user, dict):
+                continue
+            username = user.get("username")
+            uid = user.get("id")
+            if not username:
+                continue
+            seen_key = uid if uid is not None else username.lower()
+            if seen_key in seen:
+                continue
+            seen.add(seen_key)
             out.append({"accountId": uid, "username": username})
     return out
 
@@ -217,6 +238,22 @@ async def _lookup_due_names(c, names, excluded, has_filters: bool, cache: dict, 
 
 # the name the lookups of all subscriptions are counted under for the backoff
 _ALL = "the creator list"
+
+
+def _emit_backoffs(cache: dict, *more_caches) -> None:
+    """Show the -u names OnlyFans' lookups miss in the TUI's All filter."""
+    sources = [
+        (c.get("misses") or {}, c.get("poll", 0)) for c in (cache, *more_caches) if c
+    ]
+    shared.emit_lookup_backoffs(
+        "onlyfans", sources, cache.setdefault("_backoff_shown", set()), skip=(_ALL,)
+    )
+
+
+def _clear_backoffs(cache: dict) -> None:
+    """Clear the missing and backed-off rows shown before: no name is
+    looked up on this poll."""
+    shared.emit_lookup_backoffs("onlyfans", [], cache.setdefault("_backoff_shown", set()))
 
 
 async def _update_targets(
@@ -386,6 +423,16 @@ async def get_online_streams(c, checks=None) -> list:
     s = settings.get_settings()
     opts = shared.options()
     watcher = _WATCHER.get()
+    cache = _TARGET_CACHE.get()
+    if cache is None:
+        cache = {}
+    # a name added again with + Add User is looked up on this poll, as on
+    # Fansly, instead of waiting out its backoff
+    take_readded = getattr(watcher, "take_readded", None)
+    for name in take_readded() if take_readded else ():
+        for misses in (cache.get("misses"), cache.get("_extra", {}).get("misses")):
+            if misses is not None:
+                misses.pop(name, None)
     raw_u = opts.get("usernames") if opts.get("usernames") is not None else getattr(s, "usernames", None)
     raw_ex = opts.get("excluded") if opts.get("excluded") is not None else getattr(s, "excluded_username", None)
     if watcher is not None and getattr(watcher, "include_following", None) is not None:
@@ -393,7 +440,8 @@ async def get_online_streams(c, checks=None) -> list:
             watcher, {"usernames": raw_u, "excluded": raw_ex}
         )
         if not all_users and not extra:
-            events.emit_sync("live_poll", state="targets", site="onlyfans", targets=[])
+            shared.emit_targets("onlyfans")
+            _clear_backoffs(cache)
             return []
     else:
         extra = []
@@ -413,12 +461,11 @@ async def get_online_streams(c, checks=None) -> list:
     if all_users and not has_filters and not extra:
         pages = [page async for page in scrape_subscriptions_active(c)]
         live = live_subscriptions(pages)
-        events.emit_sync("live_poll", state="targets", site="onlyfans", targets=live)
+        shared.emit_targets("onlyfans", all_subscriptions(pages), excluded=excluded)
+        # no -u names are looked up here, so none is missing
+        _clear_backoffs(cache)
         return live
 
-    cache = _TARGET_CACHE.get()
-    if cache is None:
-        cache = {}
     # --refresh-users: the targets are looked up again now and then, not on
     # every check, which would scan every subscription once a minute
     refresh_users = bool(getattr(s, "refresh_users", False)) and shared.refresh_due(cache)
@@ -431,6 +478,7 @@ async def get_online_streams(c, checks=None) -> list:
             c, extra_cache, extra, excluded, False, False, True
         )
         extra_targets = extra_cache.get("targets") or {}
+        _emit_backoffs(cache, extra_cache)
         seen_ids = {str(x["accountId"]) for x in live}
         to_check = [t for t in extra_targets.values() if str(t["accountId"]) not in seen_ids]
         if to_check:
@@ -441,17 +489,24 @@ async def get_online_streams(c, checks=None) -> list:
                 if str(item["accountId"]) not in seen_ids:
                     seen_ids.add(str(item["accountId"]))
                     live.append(item)
-        merged_targets = {str(x["accountId"]): x for x in live}
-        for t in extra_targets.values():
-            merged_targets.setdefault(str(t["accountId"]), t)
-        events.emit_sync("live_poll", state="targets", site="onlyfans", targets=list(merged_targets.values()))
+        shared.emit_targets(
+            "onlyfans",
+            all_subscriptions(pages),
+            live,
+            extra_targets.values(),
+            excluded=excluded,
+        )
         return live
 
     sig = (all_users, tuple(sorted(username_match.username_keys(usernames))), tuple(sorted(username_match.username_keys(excluded))))
     # a cache with no signature yet holds nothing from another choice of
     # creators, so only a changed signature empties it
     if cache.get("_sig", sig) != sig:
+        # the names shown as missing stay known, so their rows are cleared
+        shown = cache.get("_backoff_shown")
         cache.clear()
+        if shown is not None:
+            cache["_backoff_shown"] = shown
     cache["_sig"] = sig
 
     # Batch subscription path:
@@ -475,11 +530,13 @@ async def get_online_streams(c, checks=None) -> list:
         )
         extra_targets = extra_cache.get("targets") or {}
 
-    combined_targets = dict(targets)
-    for aid, t in extra_targets.items():
-        combined_targets.setdefault(aid, t)
-
-    events.emit_sync("live_poll", state="targets", site="onlyfans", targets=list(combined_targets.values()))
+    merged_targets = shared.emit_targets(
+        "onlyfans", targets.values(), extra_targets.values(), excluded=excluded
+    )
+    _emit_backoffs(cache, extra_cache)
+    combined_targets = {
+        t["accountId"]: t for t in merged_targets if t.get("accountId") is not None
+    }
     if not combined_targets:
         return []
 
