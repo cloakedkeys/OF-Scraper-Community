@@ -28,15 +28,18 @@ def temp_cleanup():
     if not settings.get_settings().auto_resume:
         log.info("Cleaning up temp files\n\n")
         root = data.get_TempDir()
-        if root is None:
+        if not root or not str(root).strip():
             return
-        for folder in pathlib.Path(root).glob("**/.*.part.segments"):
+        root = pathlib.Path(root).resolve()
+        if root == root.parent or root in (pathlib.Path.cwd(), pathlib.Path.home()):
+            return
+        for folder in root.glob("**/.*.part.segments"):
             if folder.is_dir():
                 shutil.rmtree(folder, ignore_errors=True)
         for file in filter(
             lambda x: x.is_file()
             and re.search(r"\.part$|^temp_", x.name) is not None,
-            pathlib.Path(root).glob("**/*"),
+            root.glob("**/*"),
         ):
             file.unlink(missing_ok=True)
 

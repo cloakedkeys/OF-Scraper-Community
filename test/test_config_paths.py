@@ -92,3 +92,19 @@ def test_tests_never_use_the_real_config_folder():
     worker = os.environ.get("PYTEST_XDIST_WORKER")
     if worker:
         assert worker in home.name
+
+
+def test_blank_temp_folder_skips_cleanup(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from ofscraper.utils.paths import paths
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(paths.settings, "get_settings", lambda: SimpleNamespace(auto_resume=False))
+    monkeypatch.setattr(paths.dry_run, "active", lambda: False)
+    monkeypatch.setattr(paths.of_env, "getattr", lambda *args: True)
+    marker = tmp_path / "temp_unrelated"
+    marker.touch()
+    for root in ("", "   ", None, "."):
+        monkeypatch.setattr(paths.data, "get_TempDir", lambda root=root: root)
+        paths.temp_cleanup()
+        assert marker.exists()
