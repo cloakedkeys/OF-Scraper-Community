@@ -136,12 +136,7 @@ class ModelManager:
     # =========================================================================
 
     def prepare_scraper_activity(self) -> List["Model"]:
-        """
-        THE MAIN HIGHWAY ORCHESTRATOR:
-        This is the main entry point for standard scraping operations.
-        It orchestrates the Load -> Select/Prompt -> Queue pipeline.
-        """
-        # --- Step 1: Normalize Input ---
+        """Load creators, select this run’s targets and queue each requested action."""
         actions = list(settings.get_settings().actions or [])
         if settings.get_settings().command == "metadata":
             actions.append("metadata")
