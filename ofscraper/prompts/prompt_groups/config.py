@@ -151,12 +151,17 @@ def config_prompt() -> int:
 
 
 def _video_seconds(name, label, default):
+    try:
+        default = max(0, int(default))
+    except (TypeError, ValueError, OverflowError):
+        # Older configs can contain the string "None" for an unlimited duration.
+        default = 0
     answer = promptClasses.batchConverter(
         {
             "type": "number",
             "name": name,
             "message": f"{label} video length in seconds (0 for no limit)",
-            "default": max(0, int(default or 0)),
+            "default": default,
             "min_allowed": 0,
             "validate": EmptyInputValidator("Enter whole seconds or 0"),
         },

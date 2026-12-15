@@ -288,3 +288,18 @@ def test_duration_prompts_retry_a_reversed_range(monkeypatch, saved):
     assert answers.messages
     assert all(q["type"] == "number" and q["min_allowed"] == 0
                for q in answers.asked if q["name"].startswith("length_"))
+
+
+@pytest.mark.parametrize("old", ["None", "invalid", [10]])
+def test_duration_prompts_allow_repairing_bad_defaults(monkeypatch, tmp_path, old):
+    config_file = config_prompts.config_file
+    monkeypatch.setattr(
+        config_file.common_paths, "get_config_path", lambda: tmp_path / "config.json"
+    )
+    config_file.write_config({"content_filter_options": {"length_min": old, "length_max": old}})
+    answers = _Answers(monkeypatch, [("length_min", 10), ("length_max", 20)])
+
+    saved = config_prompts.download_config()["content_filter_options"]
+
+    assert [q["default"] for q in answers.asked if q["name"].startswith("length_")] == [0, 0]
+    assert (saved["length_min"], saved["length_max"]) == (10, 20)
