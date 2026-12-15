@@ -124,36 +124,14 @@ def build_post_centric_rows(posts: list, username: str, model_id: int, start_ind
 
         # 2. Deduplicated New-Media Metrics
         owned_pool = downloaded_ids if is_unlocked else unlocked_or_free_ids
-        seen_in_post = set()
-        new_items = []
+        # Keep only the metadata needed to update New figures on completion.
+        new_items = {}
         for m in all_items:
-            if m.id is None or m.id in seen_in_post:
+            if m.id is None or m.id in new_items or m.id in owned_pool:
                 continue
-            seen_in_post.add(m.id)
-            if m.id in owned_pool:
-                continue
-            new_items.append(m)
-
-        new_media = len(new_items)
-        new_photos_list = [m for m in new_items if (m.mediatype or "").lower() == "images"]
-        new_videos_list = [m for m in new_items if (m.mediatype or "").lower() == "videos"]
-        new_audios_list = [m for m in new_items if (m.mediatype or "").lower() == "audios"]
-
-        new_photos = len(new_photos_list)
-        new_videos = len(new_videos_list)
-        new_audios = len(new_audios_list)
-        new_vid_sec = sum(
-            _to_seconds(getattr(m, "numeric_duration", None) or getattr(m, "duration", None))
-            for m in new_videos_list
-        )
-        new_aud_sec = sum(
-            _to_seconds(getattr(m, "numeric_duration", None) or getattr(m, "duration", None))
-            for m in new_audios_list
-        )
-
-        shared_bundles = sum(
-            1 for m in new_items if len(media_to_posts.get(m.id, set())) > 1
-        )
+            kind = (m.mediatype or "").lower()
+            seconds = _to_seconds(getattr(m, "numeric_duration", None) or getattr(m, "duration", None))
+            new_items[m.id] = (kind, seconds, len(media_to_posts[m.id]) > 1)
 
         present_types = set()
         if all_videos:
@@ -173,46 +151,56 @@ def build_post_centric_rows(posts: list, username: str, model_id: int, start_ind
             "post_date": post.formatted_date or "Probably Deleted",
             "total_cost": "Free" if price == 0 else f"${price:.2f}",
             "total_media": total_media,
-            "new_media": new_media,
             "photos": total_photos,
-            "new_photos": new_photos,
             "videos": total_videos,
-            "new_videos": new_videos,
             "audios": total_audios,
-            "new_audios": new_audios,
             "video_length": _fmt_duration(total_vid_sec),
-            "new_video_length": _fmt_duration(new_vid_sec),
             "audio_length": _fmt_duration(total_aud_sec),
-            "new_audio_length": _fmt_duration(new_aud_sec),
             "cost_per_vid_sec": _fmt_all_cost(price, total_vid_sec, "/s"),
-            "new_cost_per_vid_sec": _fmt_new_cost(price, total_vid_sec, new_vid_sec, "/s", is_unlocked),
             "cost_per_photo": _fmt_all_cost(price, total_photos),
-            "new_cost_per_photo": _fmt_new_cost(price, total_photos, new_photos, "", is_unlocked),
             "cost_per_audio": _fmt_all_cost(price, total_audios),
-            "new_cost_per_audio": _fmt_new_cost(price, total_audios, new_audios, "", is_unlocked),
             "cost_per_audio_sec": _fmt_all_cost(price, total_aud_sec, "/s"),
-            "new_cost_per_audio_sec": _fmt_new_cost(price, total_aud_sec, new_aud_sec, "/s", is_unlocked),
             "cost_per_media": _fmt_all_cost(price, total_media),
-            "new_cost_per_media": _fmt_new_cost(price, total_media, new_media, "", is_unlocked),
-            "shared_bundles": shared_bundles,
             "post_id": post.id,
             "text": post.db_sanitized_text or "",
             "_mediatypes": present_types,
+            "_new_items": new_items,
             "_sort_total_cost": price,
             "_sort_video_length": total_vid_sec,
-            "_sort_new_video_length": new_vid_sec,
             "_sort_audio_length": total_aud_sec,
-            "_sort_new_audio_length": new_aud_sec,
             "_sort_cost_per_vid_sec": (price / total_vid_sec) if total_vid_sec > 0 else float("inf"),
-            "_sort_new_cost_per_vid_sec": _sort_new_cost(price, total_vid_sec, new_vid_sec, is_unlocked),
             "_sort_cost_per_photo": (price / total_photos) if total_photos > 0 else float("inf"),
-            "_sort_new_cost_per_photo": _sort_new_cost(price, total_photos, new_photos, is_unlocked),
             "_sort_cost_per_audio": (price / total_audios) if total_audios > 0 else float("inf"),
-            "_sort_new_cost_per_audio": _sort_new_cost(price, total_audios, new_audios, is_unlocked),
             "_sort_cost_per_audio_sec": (price / total_aud_sec) if total_aud_sec > 0 else float("inf"),
-            "_sort_new_cost_per_audio_sec": _sort_new_cost(price, total_aud_sec, new_aud_sec, is_unlocked),
             "_sort_cost_per_media": (price / total_media) if total_media > 0 else float("inf"),
-            "_sort_new_cost_per_media": _sort_new_cost(price, total_media, new_media, is_unlocked),
         })
+        update_new_metrics(rows[-1])
 
     return rows
+
+
+def update_new_metrics(row):
+    """Compute display values and sort keys from the remaining unique items."""
+    items = row["_new_items"].values()
+    row["new_media"] = len(items)
+    row["shared_bundles"] = sum(shared for _, _, shared in items)
+    row["new_photos"] = sum(kind == "images" for kind, _, _ in items)
+    for label in ("video", "audio"):
+        durations = [seconds for kind, seconds, _ in items if kind == label + "s"]
+        row[f"new_{label}s"] = len(durations)
+        total = sum(durations)
+        row[f"new_{label}_length"] = _fmt_duration(total)
+        row[f"_sort_new_{label}_length"] = total
+
+    price = row["_sort_total_cost"]
+    unlocked = row["unlocked"]
+    for unit, all_key, new_key, suffix in (
+        ("media", "total_media", "new_media", ""),
+        ("photo", "photos", "new_photos", ""),
+        ("audio", "audios", "new_audios", ""),
+        ("vid_sec", "_sort_video_length", "_sort_new_video_length", "/s"),
+        ("audio_sec", "_sort_audio_length", "_sort_new_audio_length", "/s"),
+    ):
+        total, remaining = row[all_key], row[new_key]
+        row[f"new_cost_per_{unit}"] = _fmt_new_cost(price, total, remaining, suffix, unlocked)
+        row[f"_sort_new_cost_per_{unit}"] = _sort_new_cost(price, total, remaining, unlocked)

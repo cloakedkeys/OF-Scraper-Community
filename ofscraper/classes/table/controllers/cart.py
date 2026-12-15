@@ -5,6 +5,8 @@ has no cart state of its own: its ``download_cart`` is worked out from its
 media rows by ``sync_posts``.
 """
 
+from ofscraper.classes.table.utils.post_metrics import update_new_metrics
+
 ADDED = "[added]"
 DOWNLOADING = "[downloading]"
 DOWNLOADED = "[downloaded]"
@@ -154,7 +156,19 @@ class CartController:
     def sync_posts(self) -> None:
         """Work out each post row's cart state from its media rows."""
         index = self.media_by_post()
+        completed = {}
+        for (_, username), rows in index.items():
+            for row in rows:
+                if row.get("downloaded"):
+                    completed.setdefault(username, set()).add(row.get("media_id"))
         for prow in self._get_posts():
+            items = prow.get("_new_items")
+            if items:
+                finished = items.keys() & completed.get(post_key(prow)[1], set())
+                if finished:
+                    for media_id in finished:
+                        del items[media_id]
+                    update_new_metrics(prow)
             if not prow.get("unlocked"):
                 prow["download_cart"] = NOT_UNLOCKED
                 continue
@@ -171,6 +185,9 @@ class CartController:
                 prow["download_cart"] = f"[added ({added}/{len(eligible)})]"
             elif downloaded == len(eligible):
                 prow["download_cart"] = DOWNLOADED
+                # The cart may cover only a subset of a post's items.
+                # Count any remaining items outside the cart as new.
+                prow["new_media"] = len(items or ())
             else:
                 prow["download_cart"] = EMPTY
 

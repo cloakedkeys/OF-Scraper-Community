@@ -216,9 +216,7 @@ class InputApp(App):
             if btn_id == "cart":
                 self.update_cart_table()
             elif btn_id == "post_tab":
-                self.sync_post_cart_states()
-                self.set_post_page()
-                self.update_post_search_info()
+                self._refresh_post_results()
             elif btn_id == "columns_tab":
                 self._sync_column_selectors()
             self.query_one(ContentSwitcher).current = self.TAB_PAGE_MAP[btn_id]
@@ -791,6 +789,8 @@ class InputApp(App):
         try:
             self.update_cart_info()
             self.update_search_info()
+            if self.query_one(ContentSwitcher).current == "post_table_page":
+                self._refresh_post_results()
         except Exception:
             # the table can close while downloads sent from it finish (#425)
             pass
@@ -1000,6 +1000,9 @@ class InputApp(App):
 
     def init_post_table(self) -> None:
         self._insert_post_visible_table()
+        self._refresh_post_results()
+
+    def _refresh_post_results(self) -> None:
         self.sync_post_cart_states()
         self._sort_posts()
         self._post_filter_runner()
