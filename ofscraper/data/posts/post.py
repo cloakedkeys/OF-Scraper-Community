@@ -95,12 +95,17 @@ async def clean_stray_media(username, model_id, postcollection):
     """
     Silently finds and locks partially deleted media items during normal scraping runs.
     """
-    scanned = {post.id for post in postcollection.posts}
-    observed = {(media.post_id, media.id) for media in postcollection.all_media}
+    # Compared as text: PostgreSQL returns post_id as text
+    scanned = {str(post.id) for post in postcollection.posts}
+    observed = {
+        (str(media.post_id), str(media.id)) for media in postcollection.all_media
+    }
     db_media = await get_unlocked_media_ids(model_id=model_id, username=username)
     strays_to_lock = [
-        row for row in db_media
-        if row["post_id"] in scanned and (row["post_id"], row["media_id"]) not in observed
+        row
+        for row in db_media
+        if str(row["post_id"]) in scanned
+        and (str(row["post_id"]), str(row["media_id"])) not in observed
     ]
     if strays_to_lock:
         log.info(

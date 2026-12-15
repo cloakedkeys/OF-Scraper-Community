@@ -126,3 +126,26 @@ def test_auto_cleanup_locks_only_missing_post_pairs_including_new_rows(db):
     assert rows(db, "SELECT post_id, unlocked FROM medias ORDER BY post_id") == [
         (9001, 0), (9002, 0), (9003, 1)
     ]
+
+
+def test_auto_cleanup_matches_text_post_ids(db, monkeypatch):
+    # PostgreSQL returns post_id as text
+    import ofscraper.data.posts.post as post_module
+
+    insert_media(db, 1)
+    insert_media(db, 2)
+    real = post_module.get_unlocked_media_ids
+
+    async def as_text(**kwargs):
+        return [
+            {**dict(row), "post_id": str(row["post_id"]), "media_id": str(row["media_id"])}
+            for row in await real(**kwargs)
+        ]
+
+    monkeypatch.setattr(post_module, "get_unlocked_media_ids", as_text)
+    collection = SimpleNamespace(
+        posts=[SimpleNamespace(id=9001), SimpleNamespace(id=9002)],
+        all_media=[SimpleNamespace(post_id=9002, id=2)],
+    )
+    call(post_module.clean_stray_media, USERNAME, MODEL_ID, collection)
+    assert unlocked(db) == {1: 0, 2: 1}
