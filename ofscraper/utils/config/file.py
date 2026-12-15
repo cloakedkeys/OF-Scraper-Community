@@ -1,7 +1,10 @@
 import json
 import logging
+import os
 import pathlib
 import re
+import stat
+import tempfile
 
 from humanfriendly import InvalidSize, parse_size
 
@@ -27,11 +30,7 @@ def make_config(config=False):
         config = json_loads(config)
 
     p = pathlib.Path(common_paths.get_config_path())
-    if not p.parent.is_dir():
-        p.parent.mkdir(parents=True, exist_ok=True)
-
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(json.dumps(config, indent=4))
+    write_config(config)
     # looked up here: console imports settings, which imports this module
     console_.get_shared_console().print(f"config file created at {escape_text(p)}")
 
@@ -106,11 +105,20 @@ def write_config(updated_config):
     if isinstance(updated_config, str):
         updated_config = json_loads(updated_config)
     updated_config = unwrap(updated_config)
-    p = common_paths.get_config_path()
-    if not p.parent.is_dir():
-        p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(json.dumps(updated_config, indent=4))
+    text = json.dumps(updated_config, indent=4)
+    path = pathlib.Path(common_paths.get_config_path()).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the previous config intact until a complete sibling is ready.
+    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temporary = pathlib.Path(stream.name)
+    try:
+        with stream:
+            stream.write(text)
+        if path.exists():
+            temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 # where database_url has been written: its older top-level name, then its own

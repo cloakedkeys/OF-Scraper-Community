@@ -80,6 +80,36 @@ def test_update_config_full_merges_into_the_config_it_is_given(monkeypatch, curr
     assert config_.config == {"a": 1, "b": 3}
 
 
+def test_config_serialization_failure_preserves_file(monkeypatch, tmp_path):
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+    before = path.read_bytes()
+    with pytest.raises(TypeError):
+        config_file.write_config({"invalid": object()})
+    assert path.read_bytes() == before
+
+def test_failed_replace_preserves_config(monkeypatch, tmp_path):
+    import os
+
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_.config_file.common_paths, "get_config_path", lambda: path)
+    config_.config_file.make_config()
+    before = path.read_bytes()
+    monkeypatch.setattr(config_, "config", {"old": True})
+
+    def fail(*args):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", fail)
+    with pytest.raises(OSError):
+        config_.update_config_full({}, {"new": True})
+    assert config_.config == {"old": True}
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_update_config_full_before_any_read(monkeypatch):
     monkeypatch.setattr(config_.config_file, "write_config", lambda c: None)
     monkeypatch.setattr(config_, "config", None)
