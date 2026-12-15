@@ -60,6 +60,7 @@ Screen {
 
 #streams_container {
     height: 1fr;
+    min-height: 3;
     width: 100%;
     layout: vertical;
     padding: 0 1;
@@ -72,7 +73,7 @@ Screen {
 }
 
 #bottom_split {
-    height: 35vh;
+    height: 1fr;
     min-height: 4;
     max-height: 14;
     width: 100%;
