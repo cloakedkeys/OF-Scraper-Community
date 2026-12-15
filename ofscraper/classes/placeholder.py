@@ -885,6 +885,20 @@ def _without_left_out(file_format, variables, fill):
     return name.replace(_START, "").replace(_END, "")
 
 
+def _post_id_cut(name, shortened, post_id):
+    """Whether shortening ``name`` to ``shortened`` cut off the post ID.
+
+    Shortening keeps the start of a name, so an ID near the start survives.
+    """
+    if name == shortened:
+        return False
+    end = name.find(str(post_id))
+    if end < 0:
+        return True
+    end += len(str(post_id))
+    return shortened[:end] != name[:end]
+
+
 class Textholders(_ContentPlaceholder):
     def type_keys(self):
         ele = self._ele
@@ -896,7 +910,7 @@ class Textholders(_ContentPlaceholder):
         script_name = await naming_script(dir, file, self._ele, self.templates()[1:])
         path = pathlib.Path(script_name or pathlib.Path(dir, file))
         self._filepath = final_path(path)
-        self.filename_shortened = path.name != self._filepath.name
+        self.post_id_cut = _post_id_cut(path.name, self._filepath.name, self._ele.id)
         return self
 
     async def add_main_variables(self, ele, username, model_id):
