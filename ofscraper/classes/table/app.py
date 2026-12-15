@@ -773,26 +773,24 @@ class InputApp(App):
     def update_cell_state(self, row_key, new_state, style="white"):
         """Allows background threads to safely update the table state and UI"""
         # Finish the row even if the table closes before the next redraw.
-        downloaded = self.cart.set_state(row_key, new_state)
+        self.cart.set_state(row_key, new_state)
         if threading.get_ident() != self._thread_id:
             if self.is_running:
-                self.call_later(self._draw_result, row_key, new_state, style, downloaded)
+                self.call_later(self._draw_result, str(row_key), new_state, style)
             return
-        self._draw_result(row_key, new_state, style, downloaded)
+        self._draw_result(str(row_key), new_state, style)
 
-    def _draw_result(self, row_key, new_state, style, downloaded):
+    def _draw_result(self, row_key, new_state, style):
         try:
-            self.table.update_cell_at_key(
-                str(row_key), "download_cart", Text(new_state, style=style)
-            )
-            # Redraw Downloaded too, styled as get_styled does, so it doesn't
-            # wait for the next page redraw (#358)
-            if downloaded is not None:
-                self.table.update_cell_at_key(
-                    str(row_key),
-                    "downloaded",
-                    Text(str(downloaded), style="bold plum1"),
-                )
+            # A retry or page change may have happened before this redraw.
+            for row in self._current_page_rows("main"):
+                if str(row["index"]) == row_key:
+                    cart, downloaded = get_styled(row, ("download_cart", "downloaded"))
+                    if cart.plain == new_state:
+                        cart.style = style
+                    self.table.update_cell_at_key(row_key, "download_cart", cart)
+                    self.table.update_cell_at_key(row_key, "downloaded", downloaded)
+                    break
         except Exception:
             pass
 

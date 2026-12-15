@@ -519,6 +519,23 @@ def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
     _drive(media_rows, steps, post_rows=[], size=(250, 60))
 
 
+def test_worker_redraw_keeps_newer_cart_selection(table_env):
+    import threading
+
+    async def steps(app, pilot):
+        # Retry before the event loop processes the worker's queued redraw.
+        worker = threading.Thread(target=app.update_cell_state, args=("1", "[failed]", "bold red"))
+        worker.start()
+        worker.join(timeout=5)
+        assert app.table_data[0]["download_cart"] == "[failed]"
+        app.action_select_current_page()
+        await pilot.pause()
+        assert app.cart.cart_rows() == app.table_data
+        assert app.table.get_cell("1", "download_cart").plain == "[added]"
+
+    _drive([_row(1, download_cart="[downloading]")], steps)
+
+
 def test_worker_redraws_on_app_thread(table_env, monkeypatch):
     import threading
 
