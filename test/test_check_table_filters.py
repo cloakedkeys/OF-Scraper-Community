@@ -485,11 +485,17 @@ def test_a_picked_length_leaves_zero_parts_empty(table_env):
 
 
 def test_audio_toggle_does_not_change_post_date(table_env):
+    from ofscraper.classes.table.utils.names import POST_AUDIO_COLUMNS
+
     async def steps(app, pilot):
         selected = app.query_one("#post_columns_list", SelectionList)
         previous = "post_date" in selected.selected
         app._toggle_post_audio_columns()
         assert ("post_date" in selected.selected) == previous
+        # and turning the audio columns off again leaves it too
+        app._toggle_post_audio_columns()
+        assert ("post_date" in selected.selected) == previous
+        assert not POST_AUDIO_COLUMNS & set(selected.selected)
 
     _drive([_row(1)], steps)
 
