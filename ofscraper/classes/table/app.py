@@ -414,9 +414,14 @@ class InputApp(App):
     def action_toggle_extra_columns(self) -> None:
         if self.is_sidebar_open:
             return
-        self.column_prefs.toggle_extra()
+        saved = self.column_prefs.toggle_extra()
         self._sync_column_selectors()
         self._rebuild_all_tables_for_columns()
+        if not saved:
+            self.notify(
+                "Columns changed for this session. Could not save them as default.",
+                severity="warning",
+            )
 
     # --- Sidebars Actions ---
     def action_toggle_options_sidebar(self) -> None:
