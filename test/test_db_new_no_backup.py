@@ -167,6 +167,24 @@ def test_failed_upgrade_of_an_older_database_restores_the_backup(
     assert not get_schema_changes(db_path=db)
 
 
+def test_periodic_rotation_without_cache(model_db, monkeypatch):
+    import os
+
+    from ofscraper.db.backup import create_backup
+
+    older_layout(model_db)
+    monkeypatch.setattr(cache, "get", lambda key, default=None: default)
+    monkeypatch.setattr(cache, "set", lambda *args: None)
+    create_backup(MODEL_ID, USERNAME, backup="old_schema_db_backup.db")
+
+    for slot in [1, 2, 3, 4, 5, 1]:
+        path = create_backup(MODEL_ID, USERNAME)
+        assert path is not None
+        assert path.name == f"user_data_copy_{slot}.db"
+        assert create_backup(MODEL_ID, USERNAME) is None
+        os.utime(path, (slot, slot))
+
+
 def test_first_scrape_writes_no_periodic_backup(model_db):
     call(operations.table_init_create, model_id=MODEL_ID, username=USERNAME)
 

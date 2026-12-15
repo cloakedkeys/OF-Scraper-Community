@@ -115,7 +115,9 @@ def create_backup(model_id, username, backup=None, db_path=None, **kwargs):
     )
     database_copy = None
     now = arrow.now().float_timestamp
-    last = cache.get(f"{username}_{model_id}_db_backup", default=now)
+    last = cache.get(f"{username}_{model_id}_db_backup", default=None)
+    if last is None and not backup:
+        last, _ = placeholder.databasePlaceholder.latest_backup(database_path)
     if backup:
         database_copy = database_path.parent / "backup" / f"{backup}"
         database_copy.parent.mkdir(parents=True, exist_ok=True)
