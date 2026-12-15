@@ -142,6 +142,25 @@ def test_a_retried_failure_reported_again_as_skipped_isnt_counted_as_failed(
     assert batch.totals["failed"] == 0
 
 
+def test_text_only_is_not_a_failed_media_batch(monkeypatch, batch):
+    from unittest.mock import AsyncMock
+
+    # Real batch, retry and process_dicts. Replace text I/O and network.
+    monkeypatch.setattr(
+        download.settings, "get_settings", lambda: SimpleNamespace(text=True, text_only=True)
+    )
+    write_text = AsyncMock()
+    monkeypatch.setattr(download, "textDownloader", write_text)
+    with asyncio.Runner() as runner:
+        runner.get_loop()
+        batch.go()
+    assert (
+        write_text.await_count,
+        batch.refill.call_count,
+        batch.totals["failed"],
+    ) == (1, 0, 0)
+
+
 def test_unreported_file_is_failed_after_one_refill_and_retry(monkeypatch, batch, caplog):
     calls = []
 

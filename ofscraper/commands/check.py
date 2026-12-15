@@ -291,6 +291,14 @@ def process_user_batch(
                     [target_posts[i] for i in indices],
                     on_result=on_result,
                 )
+                # Text-only sends intentionally produce no media callbacks.
+                # Leave the media eligible without retrying the text work.
+                if settings.get_settings().text_only:
+                    for i in indices:
+                        app.app.update_cell_state(
+                            row_list[i][0], "[skipped]", "bold bright_yellow"
+                        )
+                    return []
                 # not its failed count: a file failed in the first pass can
                 # download in the retry, so "failed" counts the rows left
                 for name, count in zip(
