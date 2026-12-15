@@ -81,17 +81,20 @@ class ColumnPrefs:
         if save:
             self.save()
 
-    def toggle_extra(self) -> None:
+    def toggle_extra(self) -> bool:
         """Show the extra media columns, or hide them if they're showing."""
         self.show_extra = not self.show_extra
+        self.media = self._with_extras(self.media)
+        # whether it was saved: the columns change for this session either way
         try:
+            writes = []
             saved = cache.get(MEDIA_COLS_CACHE_KEY)
             if isinstance(saved, (list, tuple, set)):
-                cache.set(MEDIA_COLS_CACHE_KEY, self._with_extras(saved))
-            cache.set(EXTRA_COLUMNS_CACHE_KEY, self.show_extra)
+                writes.append((MEDIA_COLS_CACHE_KEY, self._with_extras(saved)))
+            writes.append((EXTRA_COLUMNS_CACHE_KEY, self.show_extra))
+            return all(cache.set(key, value) is not False for key, value in writes)
         except Exception:
-            pass
-        self.media = self._with_extras(self.media)
+            return False
 
     def _with_extras(self, columns):
         current = set(columns)
