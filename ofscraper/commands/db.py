@@ -34,6 +34,15 @@ from ofscraper.utils.context.run_async import run as run_async
 from ofscraper.utils.logs.other import add_other_handler
 
 
+def _id_sort_key(value):
+    """Order numeric IDs by value, profile hashes by text, then missing IDs."""
+    if value is None:
+        return (2, "")
+    if isinstance(value, int) or str(value).isdecimal():
+        return (0, int(value))
+    return (1, str(value))
+
+
 def unmarking():
     """True for `ofscraper db --unmark-permanent-skips` (#354)."""
     return bool(getattr(settings.get_args(), "unmark_permanent_skips", False))
@@ -285,10 +294,11 @@ class DBManager:
             )
         elif sort == "filename":
             medias = sorted(medias, key=lambda x: x["filename"] or "", reverse=reversed)
-        elif sort == "postid":
-            medias = sorted(medias, key=lambda x: x["post_id"], reverse=reversed)
-        elif sort == "mediaid":
-            medias = sorted(medias, key=lambda x: x["media_id"], reverse=reversed)
+        elif sort in ("postid", "mediaid"):
+            field = "post_id" if sort == "postid" else "media_id"
+            medias = sorted(
+                medias, key=lambda x: _id_sort_key(x[field]), reverse=reversed
+            )
         elif sort == "size":
             medias = sorted(medias, key=lambda x: x["size"] or 0, reverse=reversed)
         elif sort == "length":
