@@ -70,6 +70,16 @@ def _visible_usernames(app: LiveStreamApp) -> list[str]:
     return [app._streams[row.key.value].username for row in table.ordered_rows]
 
 
+def test_live_has_room_for_one_row(monkeypatch):
+    async def steps(app, pilot):
+        await pilot.resize_terminal(80, 24)
+        await pilot.pause()
+        grid = app.query_one("#streams_table")
+        assert grid.region.height > grid.header_height
+
+    _run_app(monkeypatch, steps)
+
+
 def test_live_store_should_show_search_query():
     store = LiveStore()
     rec = StreamRowState(

@@ -30,6 +30,8 @@ Screen {
 .action_row {
     height: auto;
     layout: horizontal;
+    overflow-x: auto;
+    scrollbar-size-horizontal: 1;
     margin-bottom: 0;
 }
 
@@ -70,8 +72,9 @@ Screen {
 }
 
 #bottom_split {
-    height: 14;
-    min-height: 8;
+    height: 35vh;
+    min-height: 4;
+    max-height: 14;
     width: 100%;
     layout: horizontal;
     border-top: solid $primary;
