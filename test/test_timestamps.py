@@ -44,3 +44,10 @@ def test_health_imports_without_settings():
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-2000:]
+
+
+def test_a_date_that_leaves_the_calendar_in_utc_is_invalid():
+    from ofscraper.utils.timestamps import parse_utc
+
+    # year 1 at +05:00 would be in year 0 in UTC
+    assert parse_utc("0001-01-01T00:00:00+05:00") is None

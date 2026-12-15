@@ -23,4 +23,8 @@ def parse_utc(value):
         return None
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+    try:
+        return parsed.astimezone(timezone.utc)
+    except OverflowError:
+        # e.g. year 1 at a positive offset: before the first UTC date
+        return None
