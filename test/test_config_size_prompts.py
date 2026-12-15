@@ -277,3 +277,14 @@ def test_the_metadata_prompt_says_what_the_folder_is_for(monkeypatch, saved, on,
 
     asked = {q["name"]: q for q in answers.asked}
     assert asked["metadata"]["option_instruction"] == instruction
+
+
+def test_duration_prompts_retry_a_reversed_range(monkeypatch, saved):
+    answers = _Answers(monkeypatch, [
+        ("length_min", 30), ("length_max", 10), ("length_max", 0),
+    ])
+    result = config_prompts.download_config()
+    assert (result["length_min"], result["length_max"]) == (30, 0)
+    assert answers.messages
+    assert all(q["type"] == "number" and q["min_allowed"] == 0
+               for q in answers.asked if q["name"].startswith("length_"))
