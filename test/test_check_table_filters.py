@@ -138,6 +138,22 @@ def test_response_filter_lists_every_type_checked_in_order():
     _drive([_row(1)], steps)
 
 
+def test_check_sort_options_set_initial_view(table_env, monkeypatch):
+    from ofscraper.utils.args.parse.commands.post import post_check
+
+    params, _ = post_check.main(
+        args=["--url", "a_creator", "--media-sort", "price", "--media-desc"],
+        standalone_mode=False,
+        prog_name="post_check",
+    )
+    monkeypatch.setattr(table_app.settings, "get_settings", lambda: _Settings(**params))
+
+    async def steps(app, pilot):
+        assert (app.media_sort.key, app.media_sort.reverse) == ("price", True)
+
+    _drive([_row(1, price="1.00"), _row(2, price="2.00")], steps)
+
+
 @pytest.mark.usefixtures("table_env")
 def test_length_filter_includes_bounds():
     cases = [

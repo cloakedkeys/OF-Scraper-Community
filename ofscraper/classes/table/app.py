@@ -802,9 +802,10 @@ class InputApp(App):
         sort_media_rows(self.table_data, self.media_sort.key, self.media_sort.reverse)
 
     def init_sort(self):
+        options = settings.get_settings()
         self.media_sort = SortState(
-            settings.get_settings().db_sort or "number",
-            settings.get_settings().desc or False,
+            options.mediasort or options.db_sort or "number",
+            bool(options.media_desc),
         )
         self._sort_media()
 
@@ -879,8 +880,8 @@ class InputApp(App):
             self._render_table_page("main", self.table, self._filtered_rows, get_styled)
 
     def init_table(self):
-        self._insert_visible_table()
         self.init_sort()
+        self._insert_visible_table()
         self.set_filtered_rows()
         self.init_download_filter()
         self.set_page()
