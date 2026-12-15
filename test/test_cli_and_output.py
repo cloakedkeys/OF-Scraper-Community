@@ -627,8 +627,18 @@ def _run_cleanup(monkeypatch, root):
     monkeypatch.setattr(
         paths.settings, "get_settings", lambda: SimpleNamespace(auto_resume=False)
     )
-    monkeypatch.setattr(paths.data, "get_TempDir", lambda *a, **k: str(root))
+    folder = None if root is None else str(root)
+    monkeypatch.setattr(paths.data, "get_TempDir", lambda *a, **k: folder)
     paths.temp_cleanup()
+
+
+def test_blank_temp_folder_skips_cleanup(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    marker = tmp_path / "temp_unrelated"
+    marker.touch()
+    for root in ("", "   ", None, "."):
+        _run_cleanup(monkeypatch, root)
+        assert marker.exists()
 
 
 def test_cleanup_does_not_collapse_a_missing_folder(monkeypatch, tmp_path):

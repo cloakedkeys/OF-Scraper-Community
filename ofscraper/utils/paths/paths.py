@@ -27,7 +27,6 @@ def temp_cleanup():
     if not of_env.getattr("BATCH_TEMPFILE_CLEANUP"):
         return
     if not settings.get_settings().auto_resume:
-        log.info("Cleaning up temp files\n\n")
         root = data.get_TempDir()
         if not root or not str(root).strip():
             return
@@ -48,6 +47,8 @@ def temp_cleanup():
             return
         if any(path.is_relative_to(root) for path in protected):
             return
+        # logged only once the folder is known to be safe to clean
+        log.info("Cleaning up temp files\n\n")
         for folder in root.glob("**/.*.part.segments"):
             if folder.is_dir():
                 shutil.rmtree(folder, ignore_errors=True)
