@@ -57,6 +57,10 @@ async def get_otherlist():
     return await get_list_users(out)
 
 
+def _list_name(row):
+    return str(row.get("name") or "").strip().lower()
+
+
 async def members_for_names(names, *, require_all=False) -> list:
     """Members of custom lists or built-in subscription lists, read strictly."""
     import ofscraper.data.api.subscriptions.subscriptions as subscriptions
@@ -71,12 +75,10 @@ async def members_for_names(names, *, require_all=False) -> list:
     custom = names - ModelManager.built_in_lists("RESERVED", "ACTIVE", "EXPIRED")
     chosen = []
     if custom:
-        chosen = [
-            row for row in await get_lists(strict=True)
-            if str(row.get("name")).lower() in custom
-        ]
-        if require_all and custom - {row["name"].lower() for row in chosen}:
-            raise RuntimeError("Could not find every requested exclusion list.")
+        chosen = [row for row in await get_lists(strict=True) if _list_name(row) in custom]
+        missing = custom - {_list_name(row) for row in chosen}
+        if require_all and missing:
+            raise RuntimeError(f"Could not find these lists: {', '.join(sorted(missing))}")
     members = await get_list_users(chosen, strict=True) if chosen else []
     if active or expired:
         async with manager.Manager.session.aget_subscription_session(

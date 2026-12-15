@@ -123,10 +123,10 @@ async def still_live(c, username):
         return None
 
 
-async def _list_members(names) -> list:
+async def _list_members(names, *, require_all=False) -> list:
     from ofscraper.data.api.subscriptions.lists import members_for_names
 
-    return await members_for_names(names)
+    return await members_for_names(names, require_all=require_all)
 
 
 async def _fetch_models(c, cache: dict, names=None) -> list:
@@ -165,8 +165,12 @@ async def _resolve_target_creators(usernames, excluded, all_users: bool, has_fil
         _, unresolved = username_match.select_models(models or [], names)
     if "blacklist_ids" not in cache:
         black = getattr(settings.get_settings(), "blacklist", None)
-        cache["blacklist_ids"] = {u.get("id") for u in await _list_members(black)}
-    models = [m for m in models or () if m.id not in cache["blacklist_ids"]]
+        # as the scraper does: a missing exclusion list is an error, and IDs
+        # compare as text
+        cache["blacklist_ids"] = {
+            str(u.get("id")) for u in await _list_members(black, require_all=True)
+        }
+    models = [m for m in models or () if str(m.id) not in cache["blacklist_ids"]]
     if has_filters and models:
         mm = getattr(manager.Manager, "model_manager", None)
         if mm is None:

@@ -68,6 +68,9 @@ async def get_via_main_list(count):
 
 
 async def _exclude_list_members(found):
+    # --anon has no login to read the lists with
+    if settings.get_settings().anon:
+        return found
     excluded = {str(user_id) for user_id in await lists.get_blacklist()}
     return [model for model in found if str(model.id) not in excluded]
 

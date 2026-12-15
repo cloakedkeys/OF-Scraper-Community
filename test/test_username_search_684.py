@@ -124,3 +124,27 @@ def test_exclusions_apply_to_both_lookup_methods(monkeypatch, count, mode):
     pages.replies = [(200, {"list": [{"id": 22}], "hasMore": True}), (503, {})]
     with pytest.raises(RuntimeError, match="503"):
         asyncio.run(retriver.get_models())
+
+
+def test_anon_skips_the_exclusion_lists(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from ofscraper.data.api.subscriptions import lists
+    from ofscraper.utils.args.main import AutoDotDict
+
+    # reading a list needs a login --anon doesn't have
+    monkeypatch.setattr(retriver.settings, "get_settings", lambda: AutoDotDict(anon=True, blacklist=["omit"]))
+    blacklist = AsyncMock(side_effect=AssertionError("lists read under --anon"))
+    monkeypatch.setattr(lists, "get_blacklist", blacklist)
+    found = [SimpleNamespace(id=11)]
+    assert asyncio.run(retriver._exclude_list_members(found)) == found
+
+
+def test_a_missing_list_is_named_and_unnamed_lists_are_skipped(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from ofscraper.data.api.subscriptions import lists
+
+    monkeypatch.setattr(lists, "get_lists", AsyncMock(return_value=[{"id": 3, "name": None}]))
+    with pytest.raises(RuntimeError, match="omit"):
+        asyncio.run(lists.members_for_names(["omit"], require_all=True))
