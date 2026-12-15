@@ -168,3 +168,17 @@ def test_date_bounds_exclude_only_unknown_dates(monkeypatch, field, bound):
     cutoff = arrow.get("2022" if bound == "after" else "2024")
     _patch_settings(monkeypatch, **{f"{field}_{bound}": cutoff})
     assert dateFilters([known, unknown]) == [known]
+
+
+@pytest.mark.parametrize("bound", ["before", "after"])
+def test_last_seen_bounds_exclude_an_unknown_last_seen(monkeypatch, bound):
+    import arrow
+
+    from ofscraper.filters.models.date import dateFilters
+
+    known = Model({"id": 1, "lastSeen": "2023-06-01T00:00:00+00:00"})
+    unknown = Model({"id": 2})
+    cutoff = arrow.get("2022" if bound == "after" else "2024")
+    _patch_settings(monkeypatch, **{f"last_seen_{bound}": cutoff})
+    # a hidden last-seen time isn't read as "now"
+    assert dateFilters([known, unknown]) == [known]
