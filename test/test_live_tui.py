@@ -87,6 +87,20 @@ def test_refresh_telemetry_escapes_last_error_markup(tui_env):
     asyncio.run(run())
 
 
+def test_tick_updates_live_app_and_ignores_shutdown(tui_env):
+    async def run():
+        app = LiveStreamApp(watch=True, runner=_idle_runner)
+        async with app.run_test():
+            app._live_thread.stop(timeout=5)
+            app._on_tick()
+            assert app._poll_state == "finished"
+
+        # Deliver a late tick deterministically, after Textual removes the table.
+        app._on_tick()
+
+    asyncio.run(run())
+
+
 def test_compose_sets_max_lines_on_log_widgets(tui_env):
     async def run():
         app = LiveStreamApp(watch=True, runner=_idle_runner)

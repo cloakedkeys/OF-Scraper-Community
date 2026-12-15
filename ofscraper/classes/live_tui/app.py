@@ -528,6 +528,9 @@ class LiveStreamApp(App):
         self._sync_chat_pane()
 
     def _on_tick(self):
+        # Textual can remove the screen before it stops the interval timer.
+        if not self.is_running:
+            return
         now_mono = time.monotonic()
         now_wall = time.time()
         table = self.query_one("#streams_table", DataTableExtended)
