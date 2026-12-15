@@ -42,8 +42,8 @@ class ProfileManager:
         log.info(f"[green]✅ Active profile is now '{new_profile_name}'[/green]")
 
     def delete_profile(self, profile_name: str):
-        if profile_name == self.active_profile:
-            log.error(f"Cannot delete the active profile ('{profile_name}').")
+        if profile_name in (self.active_profile, self.config_profile):
+            log.error(f"Cannot delete the active or default profile ('{profile_name}').")
             return
 
         for key in [k for k in self.model_managers if k[0] == profile_name]:

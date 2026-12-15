@@ -40,8 +40,8 @@ def postgres_profiles_notice():
 def delete_profile():
     tools.print_profiles()
     profile = prompts.get_profile_prompt(profile_data.get_profile_names())
-    if profile==profile_data.get_active_profile():
-        log.error("can't delete active profile")
+    if profile in (profile_data.get_active_profile(), profile_data.get_current_config_profile()):
+        log.error("Choose another active and default profile before deleting this one.")
         return
     # removes the folder and the creator lists kept for the profile
     manager.Manager.profile_manager.delete_profile(profile)
