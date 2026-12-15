@@ -57,10 +57,11 @@ def get(*args, **kwargs):
 def set(*args, auto_close=True, **kwargs):
     with lock:
         if settings.get_settings().cached_disabled:
-            return
-        _open_cache().set(*args, **kwargs)
+            return False
+        stored = _open_cache().set(*args, **kwargs)
     if auto_close:
         close()
+    return stored
 
 
 def close(*args, **kwargs):
