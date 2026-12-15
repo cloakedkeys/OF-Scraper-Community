@@ -745,3 +745,22 @@ def test_stop_exception_during_paid_refresh_restores_pending_rows(monkeypatch, r
         (("0", "[added]", "bold light_goldenrod2"),),
         (("1", "[added]", "bold light_goldenrod2"),),
     ]
+
+
+def test_text_only_turned_on_mid_batch_keeps_downloaded_rows(monkeypatch, batch):
+    options = SimpleNamespace(text_only=False)
+    monkeypatch.setattr(check.settings, "get_settings", lambda: options)
+    for media in batch.media:
+        media.post = SimpleNamespace(id=media.id, text_status="saved")
+
+    def process(username, model_id, media, posts, on_result=None):
+        for m in media:
+            on_result(m, "downloaded")
+        # another part of the program changes the setting while the batch runs
+        options.text_only = True
+        return (0, 0, len(media), 0, 0)
+
+    monkeypatch.setattr(check, "process_dicts", process)
+    batch.go()
+    states = [call.args[1] for call in batch.updates.call_args_list]
+    assert states == ["[downloaded]"] * 4

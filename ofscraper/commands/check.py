@@ -283,6 +283,9 @@ def process_user_batch(
         # a call that returns before downloading leaves the last batch's
         # bytes here
         common_globals.total_bytes_downloaded = 0
+        # read once: a setting changed while the batch runs doesn't change
+        # how its results are read
+        text_only = settings.get_settings().text_only
         try:
             if not stop.requested.is_set():
                 counts = process_dicts(
@@ -291,7 +294,7 @@ def process_user_batch(
                     [target_posts[i] for i in indices],
                     on_result=on_result,
                 )
-                if settings.get_settings().text_only:
+                if text_only:
                     # textDownloader writes only the first copy of each post.
                     # Apply its result to every selected row without retrying media.
                     statuses = {}
