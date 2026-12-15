@@ -1,7 +1,6 @@
 """Which columns the media and post tables show, and the saved default."""
 
 import ofscraper.utils.cache.cache as cache
-import ofscraper.utils.settings as settings
 from ofscraper.classes.table.utils.names import (
     EXTRA_COLUMNS,
     PINNED_COLUMNS,
@@ -68,8 +67,6 @@ class ColumnPrefs:
 
     def save(self, *, reset=False) -> bool:
         try:
-            if settings.get_settings().cached_disabled:
-                return False
             return all(
                 cache.set(key, value) is not False
                 for key, value in (
