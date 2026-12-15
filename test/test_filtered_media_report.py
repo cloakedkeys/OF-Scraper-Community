@@ -62,6 +62,17 @@ def skip_lines(caplog):
 AGAIN = " (--force-all downloads them again, or manual --url for one post)"
 
 
+def test_a_post_id_given_as_text_or_number_is_one_post(run_with):
+    run_with("--text", "--force-all")
+    numeric = posts_.Post(item(8, "numeric"), MODEL_ID, USERNAME, "Timeline")
+    text = posts_.Post(item(8, "text"), MODEL_ID, USERNAME, "Timeline")
+    text.post["id"] = "8"
+    collection = PostCollection(MODEL_ID, USERNAME)
+    collection.add_post(numeric, actions=["download"])
+    collection.add_post(text, actions=["download"])
+    assert len(collection.posts) == 1
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("overwrite", [False, True])
 @pytest.mark.parametrize("other_area", ["Messages", "Stories", "Profile"])
@@ -210,14 +221,3 @@ def test_metadata_run_hint_says_force_all_checks_them_again(run_with, monkeypatc
         "[a_creator] 1 media left out: 1 already downloaded"
         " (--force-all updates their metadata too)"
     ]
-
-
-def test_a_post_id_given_as_text_or_number_is_one_post(run_with):
-    run_with("--text", "--force-all")
-    numeric = posts_.Post(item(8, "numeric"), MODEL_ID, USERNAME, "Timeline")
-    text = posts_.Post(item(8, "text"), MODEL_ID, USERNAME, "Timeline")
-    text.post["id"] = "8"
-    collection = PostCollection(MODEL_ID, USERNAME)
-    collection.add_post(numeric, actions=["download"])
-    collection.add_post(text, actions=["download"])
-    assert len(collection.posts) == 1
