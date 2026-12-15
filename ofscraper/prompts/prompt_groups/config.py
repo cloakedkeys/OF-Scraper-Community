@@ -322,7 +322,7 @@ def file_config():
                 "type": "list",
                 "name": "filename_collision",
                 "message": "If a different file already has this name",
-                "default": data.get_filename_collision(),
+                "default": str(data.get_filename_collision()).lower(),
                 "choices": [
                     Choice("media_id", "Keep both using a unique name"),
                     Choice("overwrite", "Keep the larger file"),

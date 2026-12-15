@@ -65,6 +65,32 @@ def test_file_menu_saves_live_overrides_separately(monkeypatch):
     assert saved["file_options"]["dir_format"] != "Live"
 
 
+def test_enter_keeps_mixed_case_collision_mode(monkeypatch, tmp_path):
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+
+    config_file = config_prompts.config_file
+    monkeypatch.setattr(
+        config_file.common_paths, "get_config_path", lambda: tmp_path / "config.json"
+    )
+    config_file.write_config({"file_options": {"filename_collision": "Overwrite"}})
+    prompts = config_prompts.promptClasses
+    monkeypatch.setattr(prompts.interactive, "require_console", lambda *a: None)
+    ask = prompts.batchConverterHelper
+
+    def ask_collision(question, kwargs):
+        if question["name"] == "filename_collision":
+            return ask(question, kwargs)
+        return question["name"], question["default"]
+
+    monkeypatch.setattr(prompts, "batchConverterHelper", ask_collision)
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text("\r")
+        saved = config_prompts.file_config()
+    assert saved["file_options"]["filename_collision"] == "overwrite"
+
+
 def test_download_menu_caps_media_per_creator(monkeypatch):
     monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
     monkeypatch.setattr(
