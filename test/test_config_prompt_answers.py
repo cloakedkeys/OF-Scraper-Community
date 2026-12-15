@@ -52,6 +52,28 @@ def test_ffmpeg_prompt_offers_the_configured_path_not_the_runtime_fallback(monke
     assert asked["ffmpeg"]["default"] == ""
 
 
+def test_file_menu_saves_live_overrides_separately(monkeypatch):
+    asked = {}
+    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
+    monkeypatch.setattr(
+        config_prompts.promptClasses, "batchConverter",
+        _answer_with_defaults(asked, live_dir_format="Live", filename_collision="overwrite"),
+    )
+    saved = config_prompts.file_config()
+    assert saved["live_options"]["dir_format"] == "Live"
+    assert saved["file_options"]["filename_collision"] == "overwrite"
+    assert saved["file_options"]["dir_format"] != "Live"
+
+
+def test_download_menu_caps_media_per_creator(monkeypatch):
+    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
+    monkeypatch.setattr(
+        config_prompts.promptClasses, "batchConverter",
+        _answer_with_defaults({}, max_post_count=12),
+    )
+    assert config_prompts.download_config()["download_options"]["max_post_count"] == 12
+
+
 @pytest.mark.parametrize("desc", [True, False])
 def test_sort_prompt_offers_the_current_sort_and_direction(monkeypatch, desc):
     asked = {}
