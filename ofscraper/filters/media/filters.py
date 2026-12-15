@@ -140,18 +140,27 @@ def log_held_back(username, held, scanned):
 
 
 def post_key(post):
-    """An ID identifies a post only within its kind, regardless of scan area."""
+    """An ID identifies a post only within its kind, regardless of scan area.
+
+    The ID is text, so one given as a number elsewhere is the same post."""
     area = post.responsetype
+    post_id = str(post.id)
     if area == "Messages" or post.purchase_type == "message":
-        return "message", post.id
+        return "message", post_id
     if area in {"Stories", "Highlights"}:
-        return "story", post.id
+        return "story", post_id
     if area == "Profile":
-        return "profile", post.id
-    if area == "Purchased" or (area == "Paid" and not post.purchase_type):
+        return "profile", post_id
+    if is_untyped_purchase(post):
         # Fansly purchases are media orders with their own IDs.
-        return "purchase", post.id
-    return "post", post.id
+        return "purchase", post_id
+    return "post", post_id
+
+
+def is_untyped_purchase(post):
+    """A purchase whose kind (post or message) isn't known."""
+    area = post.responsetype
+    return area == "Purchased" or (area == "Paid" and not post.purchase_type)
 
 
 def _post_rank(post):

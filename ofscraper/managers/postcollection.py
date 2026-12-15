@@ -318,18 +318,20 @@ class PostCollection:
     def _previous_key(self, post, key, overwrite):
         """A refresh may correct the area. Older purchases can lack a type.
 
-        In either case, match across kinds only if all media IDs agree.
+        In either case, match across kinds only if all media IDs agree. A
+        post without media has nothing to match by, so it keeps its own key,
+        also with overwrite.
         """
         if key in self._posts_map or not post.post_media:
             return key
         for kind in ("post", "message", "purchase", "story", "profile"):
-            candidate = (kind, post.id)
+            candidate = (kind, str(post.id))
             other = self._posts_map.get(candidate)
             if other is None:
                 continue
+            # the same test post_key uses for a purchase of unknown kind
             if not overwrite and not any(
-                p.responsetype == "Paid" and not p.post.get("responseType")
-                for p in (post, other)
+                helpers.is_untyped_purchase(p) for p in (post, other)
             ):
                 continue
             if {m.id for m in other.all_media} == {m.id for m in post.all_media}:
