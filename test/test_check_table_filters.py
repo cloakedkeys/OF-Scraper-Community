@@ -501,6 +501,31 @@ def test_a_two_part_length_fills_hours_and_minutes(table_env):
 # ----------------------------------------------------------------------
 
 
+def test_inspect_stays_on_posts_when_media_filter_is_invalid(table_env):
+    rows = [_row(1, username="first"), _row(2, username="second")]
+
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        bound = app.query_one("#minDate")
+        bound.value = "2025-1"
+        assert await pilot.click("#post_tab")
+        await pilot.press("f")
+        assert app._active_page() == "post_table_page"
+        assert "post date" in notices[-1]
+        assert not app.cart.cart_rows()
+
+        bound.value = ""
+        await pilot.press("f")
+        assert app._active_page() == "media_table_page"
+        assert app.query_one("#post_id_input").value == str(rows[0]["post_id"])
+        assert app.table.row_count == 1
+        app.action_select_all_filtered()
+        assert app.cart.cart_rows() == [rows[0]]
+
+    _drive(rows, steps, post_rows=[dict(row, new_media=1) for row in rows])
+
+
 def test_invalid_date_keeps_previous_results(table_env):
     async def steps(app, pilot):
         bound = app.query_one("#minDate")

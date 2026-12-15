@@ -817,15 +817,17 @@ class InputApp(App):
             self.media_sort.toggle(label)
             self._sort_media()
 
-    def set_filtered_rows(self):
-        self._filter_runner()
+    def set_filtered_rows(self) -> bool:
+        return self._filter_runner()
 
-    def _filter_runner(self):
+    def _filter_runner(self) -> bool:
         try:
             with mutex:
                 self._filtered_rows = filters.filter_media_rows(self.table_data, self.query_one)
         except filters.InvalidFilter as exc:
             self.notify(f"{exc} Keeping previous results.", severity="warning")
+            return False
+        return True
 
     def update_input(self, col_name, value):
         try:
@@ -872,10 +874,16 @@ class InputApp(App):
             self.update_cart_table()
 
     def filter_table(self):
-        self.set_filtered_rows()
+        if not self.set_filtered_rows():
+            return
         self.pagers["main"].page = 1
         self.set_page()
         self.update_search_info()
+        # Inspect Post must never open the media tab with the previous results.
+        switcher = self.query_one(ContentSwitcher)
+        if switcher.current == "post_table_page":
+            switcher.current = "media_table_page"
+            self.set_active_tab("table")
 
     def set_page(self):
         with mutex:
@@ -998,8 +1006,6 @@ class InputApp(App):
             return
         self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         self.filter_table()
-        self.query_one(ContentSwitcher).current = "media_table_page"
-        self.set_active_tab("table")
 
     def init_post_table(self) -> None:
         self._insert_post_visible_table()
