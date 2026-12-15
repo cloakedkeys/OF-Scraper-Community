@@ -10,6 +10,7 @@ import ofscraper.data.posts.scrape_paid as scrape_paid  # it imports this module
 import ofscraper.db.operations as operations
 import ofscraper.managers.manager as manager
 import ofscraper.utils.actions as actions
+import ofscraper.utils.args.accessors.areas as areas_accessor
 import ofscraper.utils.cache.cache as cache
 import ofscraper.utils.live.screens as progress_utils
 import ofscraper.utils.live.updater as progress_updater
@@ -26,6 +27,7 @@ from ofscraper.commands.utils.strings import (
     mark_stray_str,
     metadata_activity_str,
 )
+from ofscraper.data.api.common import incomplete
 from ofscraper.data.posts.post import post_media_process
 from ofscraper.db.operations_.media import (
     batch_set_media_downloaded,
@@ -33,7 +35,6 @@ from ofscraper.db.operations_.media import (
     get_messages_media,
     get_timeline_media,
 )
-from ofscraper.main.close import exit_status
 from ofscraper.main.close.final.final import final_action
 from ofscraper.managers.postcollection import PostCollection
 from ofscraper.utils.checkers import check_auth
@@ -114,16 +115,22 @@ class MetadataCommandManager(CommandManager):
         # Run the main metadata processing function
         await metadata_process(username, model_id, media)
 
-        # A filtered queue or a partial scan cannot establish that an item disappeared.
+        # Only an area scanned in full shows that an item is gone. A failure
+        # elsewhere in the run doesn't matter.
         options = settings.get_settings()
+        complete = {
+            area
+            for area in postcollection.scanned_areas
+            if not incomplete.stopped_early(model_id, area)
+        }
         if (
-            getattr(options, "mark_stray", False)
+            complete
+            and getattr(options, "mark_stray", False)
             and not getattr(options, "post_id", None)
             and not getattr(options, "timeline_strict", False)
-            and exit_status.code() == exit_status.OK
         ):
             await self._metadata_stray_media(
-                username, model_id, postcollection.all_media, areas=postcollection.scanned_areas
+                username, model_id, postcollection.all_media, areas=complete
             )
 
         # Update and print statistics for this user's metadata activity
@@ -159,7 +166,7 @@ class MetadataCommandManager(CommandManager):
         all_db_media = []
         observed = {(str(m.id), str(m.post_id)) for m in media}
         args = settings.get_args()
-        selected = set(args.download_area)
+        selected = set(areas_accessor.get_download_area())
         if areas is not None:
             selected.intersection_update(areas)
         progress_updater.activity.update_task(
