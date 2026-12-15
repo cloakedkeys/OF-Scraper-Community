@@ -1372,3 +1372,78 @@ def test_poll_error_only_shown_while_watching(tui_env, stopped):
     asyncio.run(watcher.run(stop))
     errors = [p["error"] for p in polls if p["state"] == "error"]
     assert errors == ([] if stopped else ["lookup failed"])
+
+
+def test_lookup_backoffs_from_an_obsolete_poll_are_not_shown(tui_env):
+    async def scenario():
+        polls = []
+        shown = {"earlier"}
+        stop = asyncio.Event()
+        fetching = asyncio.Event()
+        release = asyncio.Event()
+
+        def on_poll(**kw):
+            polls.append(kw)
+            if kw["state"] == "waiting":
+                stop.set()
+
+        events.subscribe("live_poll", on_poll)
+
+        async def fetch():
+            if not watcher.include_following:
+                return []
+            fansly_live.runtime.emit_lookup_backoffs("fansly", [({"gone": 3}, 1)], shown)
+            fetching.set()
+            await release.wait()
+            return []
+
+        watcher = fansly_live.LiveWatcher(fetch, None, include_following=True)
+        task = asyncio.create_task(watcher.run(stop))
+        await fetching.wait()
+        watcher.set_include_following(False)
+        release.set()
+        await task
+        assert not [p for p in polls if p["state"] == "backoff"]
+        # what the screen shows is unchanged, so the next poll can clear it
+        assert shown == {"earlier"}
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
+def test_a_scope_change_from_a_poll_subscriber_does_not_poll_again_while_paused(tui_env):
+    async def scenario():
+        polls = 0
+        stop = asyncio.Event()
+
+        def on_poll(state, **kw):
+            if state == "ok" and not watcher.paused:
+                watcher.set_paused(True)
+                watcher.remove_username("waiting", account_id="id-waiting")
+            if state == "waiting" and kw["paused"]:
+                stop.set()
+
+        events.subscribe("live_poll", on_poll)
+
+        async def fetch():
+            nonlocal polls
+            polls += 1
+            return [{"accountId": "id-waiting", "username": "waiting"}]
+
+        watcher = fansly_live.LiveWatcher(fetch, None)
+        await watcher.run(stop)
+        assert polls == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
+def test_a_failed_current_poll_still_shows_its_lookup_backoffs(tui_env):
+    polls = []
+    events.subscribe("live_poll", lambda **kw: polls.append(kw))
+
+    async def fetch():
+        fansly_live.runtime.emit_lookup_backoffs("fansly", [({"gone": 3}, 1)], set())
+        raise RuntimeError("lookup failed")
+
+    watcher = fansly_live.LiveWatcher(fetch, None, once=True)
+    asyncio.run(watcher.run(asyncio.Event()))
+    assert [p["state"] for p in polls if p["state"] in ("backoff", "error")] == ["backoff", "error"]
