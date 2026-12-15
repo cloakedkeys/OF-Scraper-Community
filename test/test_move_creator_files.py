@@ -624,3 +624,19 @@ def test_a_folder_is_never_moved_or_claimed_as_media(library, at_destination):
         result = tool.on_file(library.db, apply=apply)
         assert result["left"] and not result["rows_changed"]
         assert library.everything() == before
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="needs symlinks")
+def test_a_link_is_left_where_it_is(library, tmp_path):
+    old = library.add(f"{OLD}/Posts/Images", on_disk=False, size=None)
+    target = tmp_path / "elsewhere.jpg"
+    target.write_bytes(b"not the creator's")
+    old.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.symlink(target, old)
+    except OSError:
+        pytest.skip("this system doesn't allow symlinks")
+    before = library.everything()
+    result = tool.on_file(library.db, apply=True)
+    assert [entry["why"] for entry in result["left"]] == [tool.NOT_A_FILE]
+    assert library.everything() == before and os.path.islink(old)

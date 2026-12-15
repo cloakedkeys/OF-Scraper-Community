@@ -562,7 +562,7 @@ def _same_file(old, new):
 
 
 def _is_file(path):
-    return mover.is_regular_file(path, lstat=os.lstat)
+    return mover.is_regular_file(path)
 
 
 def _two_names(old, new, listdir=os.listdir):

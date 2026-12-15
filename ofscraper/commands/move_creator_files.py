@@ -89,7 +89,7 @@ class _FileRows(creator_rows.FileRows):
     locks it: a scraper that is writing to it stops the run before a file
     is moved."""
 
-    # Use SQLite's rowid because some imported databases have no id column.
+    # what names a row: a file made elsewhere may have no id column
     row_id = "rowid"
 
     def __init__(self, path, write=False):
@@ -202,10 +202,10 @@ def _full(path, path_root):
     return os.path.abspath(path)
 
 
-def is_regular_file(path, *, lstat=os.lstat):
+def is_regular_file(path):
     """Moving a folder would take its contents too. Leave links in place."""
     try:
-        return stat.S_ISREG(lstat(path).st_mode)
+        return stat.S_ISREG(os.lstat(path).st_mode)
     except OSError:
         return False
 
