@@ -86,3 +86,34 @@ def test_update_config_full_before_any_read(monkeypatch):
 
     assert config_.update_config_full({"a": 1}, {"a": 2}) == {"a": 2}
     assert config_.config == {"a": 2}
+
+
+@pytest.mark.parametrize(
+    "key,old,answer",
+    [
+        ("remove_hash_match", True, None),
+        ("default_user_list", ["active"], []),
+        ("default_black_list", ["old"], []),
+        ("env_files", ["old.env"], []),
+    ],
+)
+def test_advanced_menu_can_clear_existing_values(
+    monkeypatch, tmp_path, key, old, answer
+):
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+    saved = config_file.open_config()
+    saved["advanced_options"][key] = old
+    config_file.write_config(saved)
+    monkeypatch.setattr(
+        config_prompts.promptClasses, "batchConverter", lambda *a, **kw: {key: answer}
+    )
+    config_file.write_config(config_prompts.advanced_config())
+    stored = config_file.open_config()["advanced_options"][key]
+    if key == "default_user_list":
+        # A blank answer may restore the default list.
+        assert stored != old
+    else:
+        assert stored == answer

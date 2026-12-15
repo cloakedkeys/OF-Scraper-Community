@@ -568,7 +568,6 @@ def content_config():
 
 
 def advanced_config() -> dict:
-    out = {}
     # select the rule an alias such as "dc" picks, listed by the name the menu
     # saves (digitalcriminals as "digital"), and offer it even if
     # OFSC_DYNAMIC_OPTIONS leaves it out (#226)
@@ -729,8 +728,16 @@ If value is 'None' or '0' no logs will be touched
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
-    out.update(new_settings)
-    return _apply_config_updates(out)
+    # Write to the saved section before normalization. A flat None or []
+    # would otherwise fall through to the old nested value.
+    current = config_file.open_config()
+    advanced = current.get("advanced_options")
+    if not isinstance(advanced, dict):
+        advanced = {}
+    for key in new_settings:
+        current.pop(key, None)
+    current["advanced_options"] = {**advanced, **new_settings}
+    return schema.get_current_config_schema(current)
 
 
 # the response type prompts, in menu order: (key in the responsetype map, what
