@@ -66,10 +66,6 @@ def funct(prompt_):
     Live path overrides are saved under live_options. Blank values use the live defaults.
     Edit per-media path overrides in type_options in config.json.
     -----------------------------------
-    [Content Filter Options]
-    File size limits are stored in content_filter_options.
-    The media type selection is stored in download_options.filter.
-    -----------------------------------
     [Download Options]
     Video duration limits are stored in content_filter_options.length_min and length_max.
     max_post_count limits the number of media items per creator.
@@ -112,6 +108,8 @@ def funct(prompt_):
     -----------------------------------
     [Content Filter Options]
     block_ads: use common key words to block ads
+    File size limits are stored in content_filter_options.
+    The media type selection is stored in download_options.filter.
     --------------------------------------------------
     [Advanced Options]
     code-execution: allow eval on custom_val
@@ -241,6 +239,15 @@ Enter 0 to disable
     return _apply_config_updates(out)
 
 
+def _live_fields():
+    """The live_options asked for: (key, label, current value)."""
+    return (
+        ("save_location", "root folder", data.get_live_save_location()),
+        ("dir_format", "folder format", data.get_live_dirformat()),
+        ("file_format", "filename format", data.get_live_fileformat()),
+    )
+
+
 def file_config():
     answer = promptClasses.batchConverter(
         *[
@@ -335,18 +342,14 @@ def file_config():
                     "message": f"Live recording {label} (blank for default)",
                     "default": default,
                 }
-                for key, label, default in (
-                    ("save_location", "root folder", data.get_live_save_location()),
-                    ("dir_format", "folder format", data.get_live_dirformat()),
-                    ("file_format", "filename format", data.get_live_fileformat()),
-                )
+                for key, label, default in _live_fields()
             ],
         ],
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
     answer["live_options"] = {
-        key: answer.pop(f"live_{key}") for key in data.TYPE_OPTION_FIELDS
+        key: answer.pop(f"live_{key}") for key, _label, _default in _live_fields()
     }
     return _apply_config_updates(answer)
 
