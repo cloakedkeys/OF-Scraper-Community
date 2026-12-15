@@ -230,3 +230,44 @@ def test_a_database_with_only_a_creator_in_it_is_not_open_to_the_other_site(merg
     }
     assert get_site_flag(db_path=new_db) is None
     assert media_ids(new_db) == []
+
+
+@pytest.mark.parametrize(
+    "initial, flag, expected",
+    [
+        (sites.ONLYFANS, None, sites.ONLYFANS),
+        (UNRECORDED_FANSLY, None, sites.FANSLY),
+        (UNRECORDED_FANSLY, "OnlyFans", sites.ONLYFANS),
+        (sites.ONLYFANS, "Fansly", sites.FANSLY),
+    ],
+)
+def test_merge_import_and_stash_agree_on_legacy_sites(tmp_path, initial, flag, expected):
+    from ofscraper.commands import postgres_import, stash_sync
+
+    db = tmp_path / "user_data.db"
+    asyncio.run(make_db(db, initial, [1]))
+    if flag:
+        asyncio.run(write_site_flag(flag, db_path=db))
+
+    assert asyncio.run(merge.MergeDatabase()._site_of(db)) == expected
+    (source,) = postgres_import.examine([db], tmp_path / "stage")
+    assert not source.problems
+    assert source.site == expected
+    assert stash_sync.site_of(db) == expected
+
+
+def test_mixed_legacy_ids_need_a_site_flag(tmp_path):
+    from ofscraper.commands import postgres_import, stash_sync
+    from ofscraper.db.creator_rows import FileRows
+
+    db = tmp_path / "user_data.db"
+    asyncio.run(make_db(db, UNRECORDED_FANSLY, [1]))
+    asyncio.run(write_profile_table(model_id=MODEL_ID, username=USERNAME, db_path=db))
+
+    with pytest.raises(ValueError, match="ambiguous"):
+        asyncio.run(merge.MergeDatabase()._site_of(db))
+    (source,) = postgres_import.examine([db], tmp_path / "stage")
+    assert any("ambiguous" in problem for problem in source.problems)
+    models, skipped = stash_sync.read_creators([FileRows(db)])
+    assert not models
+    assert "ambiguous" in skipped[0]["skipped"]

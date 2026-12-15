@@ -35,6 +35,7 @@ from ofscraper.db.operations_.posts import (
 from ofscraper.db.operations_.profile import (
     get_all_models,
     get_all_profiles,
+    get_database_site,
     get_single_model_via_profile,
     write_models_table,
     write_profile_table_transition,
@@ -46,9 +47,6 @@ from ofscraper.db.operations_.stories import (
 from ofscraper.db.transition import modify_tables
 
 log = logging.getLogger("shared")
-
-# Fansly ids are 18-digit numbers; OnlyFans ids are far shorter
-FANSLY_IDS_FROM = 10**15
 
 
 def _keys(rows, columns):
@@ -206,22 +204,7 @@ class MergeDatabase:
         return list(failures.items()), list(success.items()), empty_list
 
     async def _site_of(self, db_path):
-        """The site a database is for. Only a site other than OnlyFans is
-        recorded in one, and a Fansly database merged by a version before
-        this record was kept has none: that one is told by its creators'
-        ids, which are far longer than any OnlyFans id."""
-        recorded = get_site_flag(db_path=db_path)
-        if recorded:
-            return str(recorded).lower()
-        ids = [
-            str(profile["user_id"])
-            for profile in await get_all_profiles(db_path=db_path) or []
-        ]
-        if ids and all(
-            id.isdecimal() and int(id) >= FANSLY_IDS_FROM for id in ids
-        ):
-            return sites.FANSLY
-        return sites.DEFAULT_SITE
+        return await get_database_site(db_path)
 
     async def _nothing_in(self, db_path):
         """True for a database with no rows and no creator."""
