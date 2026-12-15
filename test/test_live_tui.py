@@ -1241,3 +1241,32 @@ def test_a_lookup_row_shows_only_in_the_all_filter(status, filter_mode):
     )
     assert store.should_show(entry, "all")
     assert not store.should_show(entry, filter_mode)
+
+
+def test_scope_change_during_poll_does_not_start_old_targets():
+    async def scenario():
+        started = []
+        stop = asyncio.Event()
+        fetching = asyncio.Event()
+        release = asyncio.Event()
+
+        async def fetch():
+            if not watcher.include_following:
+                stop.set()
+                return []
+            fetching.set()
+            await release.wait()
+            return [{"accountId": "41", "username": "a_creator"}]
+
+        async def record(stream, creator_stop):
+            started.append(stream["accountId"])
+
+        watcher = fansly_live.LiveWatcher(fetch, record, include_following=True, extra_usernames=[])
+        task = asyncio.create_task(watcher.run(stop))
+        await fetching.wait()
+        watcher.set_include_following(False)
+        release.set()
+        await task
+        assert started == []
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))

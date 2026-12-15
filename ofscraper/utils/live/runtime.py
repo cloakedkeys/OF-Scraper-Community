@@ -232,6 +232,7 @@ class LiveWatcher:
         self._last_online = {}
         self._wake = None
         self._force_poll = False
+        self._scope_revision = 0
         # names added again: their lookup misses are forgotten on the next poll
         self.readded = set()
 
@@ -382,10 +383,12 @@ class LiveWatcher:
         self.request_poll()
 
     def set_include_following(self, enabled: bool):
+        self._scope_revision += 1
         self.include_following = bool(enabled)
         self.request_poll()
 
     def add_usernames(self, names):
+        self._scope_revision += 1
         if self.extra_usernames is None:
             self.extra_usernames = set()
         if self.excluded_usernames is None:
@@ -428,6 +431,7 @@ class LiveWatcher:
         return names
 
     def remove_username(self, username: str, account_id=None):
+        self._scope_revision += 1
         if self.extra_usernames is None:
             self.extra_usernames = set()
         if self.excluded_usernames is None:
@@ -520,14 +524,24 @@ class LiveWatcher:
             max_concurrent=self.max_concurrent,
         )
         queue = []
+        revision = self._scope_revision
         poll = True
         try:
             while not stop.is_set():
                 wake.clear()
+                if revision != self._scope_revision:
+                    # Never drain an old queue after a scope change, even if
+                    # the next lookup fails.
+                    revision = self._scope_revision
+                    queue.clear()
+                    self._force_poll = False
+                    poll = True
                 if poll:
                     events.emit_sync("live_poll", state="polling", site=self.site)
                     try:
                         fetched = list(await self.fetch_online())
+                        if revision != self._scope_revision or stop.is_set():
+                            continue
                         events.emit_sync(
                             "live_poll",
                             state="ok",
@@ -555,6 +569,8 @@ class LiveWatcher:
                     except Exception as e:
                         log.debug(f"live check failed: {e}")
                         events.emit_sync("live_poll", state="error", site=self.site, error=str(e))
+                if revision != self._scope_revision or stop.is_set():
+                    continue
                 queue = [
                     s
                     for s in queue
