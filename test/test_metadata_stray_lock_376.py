@@ -88,7 +88,7 @@ def db(tmp_path, monkeypatch):
 
 def run_stray_step(scraped_ids):
     manager = metadata.MetadataCommandManager()
-    scraped = [SimpleNamespace(id=media_id) for media_id in scraped_ids]
+    scraped = [SimpleNamespace(id=media_id, post_id=9000 + media_id) for media_id in scraped_ids]
     asyncio.run(manager._metadata_stray_media(USERNAME, MODEL_ID, scraped))
 
 

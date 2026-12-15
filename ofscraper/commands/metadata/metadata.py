@@ -33,6 +33,7 @@ from ofscraper.db.operations_.media import (
     get_messages_media,
     get_timeline_media,
 )
+from ofscraper.main.close import exit_status
 from ofscraper.main.close.final.final import final_action
 from ofscraper.managers.postcollection import PostCollection
 from ofscraper.utils.checkers import check_auth
@@ -96,11 +97,7 @@ class MetadataCommandManager(CommandManager):
         ele=None,
         postcollection: PostCollection = None,
     ):
-        """
-        The specific action for metadata processing for a single user.
-        This contains the logic you wanted to fill in.
-        """
-
+        """Update one creator’s media, optionally lock missing items and report the results."""
         username = ele.name
         model_id = ele.id
         log.info(f"Performing metadata update for [bold]{username}[/bold]")
@@ -117,8 +114,17 @@ class MetadataCommandManager(CommandManager):
         # Run the main metadata processing function
         await metadata_process(username, model_id, media)
 
-        # Optionally, find and mark media in the DB that is no longer accessible
-        await self._metadata_stray_media(username, model_id, media)
+        # A filtered queue or a partial scan cannot establish that an item disappeared.
+        options = settings.get_settings()
+        if (
+            getattr(options, "mark_stray", False)
+            and not getattr(options, "post_id", None)
+            and not getattr(options, "timeline_strict", False)
+            and exit_status.code() == exit_status.OK
+        ):
+            await self._metadata_stray_media(
+                username, model_id, postcollection.all_media, areas=postcollection.scanned_areas
+            )
 
         # Update and print statistics for this user's metadata activity
         manager.Manager.stats_manager.update_and_print_stats(
@@ -144,28 +150,31 @@ class MetadataCommandManager(CommandManager):
             }
         }
 
-    async def _metadata_stray_media(self, username, model_id, media):
+    async def _metadata_stray_media(self, username, model_id, media, *, areas=None):
         """
         Finds and marks media in the database that is no longer present in a scrape.
         """
         if not settings.get_settings().mark_stray:
             return
         all_db_media = []
-        curr_media_set = set(map(lambda x: str(x.id), media))
+        observed = {(str(m.id), str(m.post_id)) for m in media}
         args = settings.get_args()
+        selected = set(args.download_area)
+        if areas is not None:
+            selected.intersection_update(areas)
         progress_updater.activity.update_task(
             description=mark_stray_str.format(username=username)
         )
         # Fetch all media for the user from the database based on selected areas
-        if "Timeline" in args.download_area:
+        if "Timeline" in selected:
             all_db_media.extend(
                 await get_timeline_media(model_id=model_id, username=username)
             )
-        if "Messages" in args.download_area:
+        if "Messages" in selected:
             all_db_media.extend(
                 await get_messages_media(model_id=model_id, username=username)
             )
-        if "Archived" in args.download_area:
+        if "Archived" in selected:
             all_db_media.extend(
                 await get_archived_media(model_id=model_id, username=username)
             )
@@ -174,7 +183,7 @@ class MetadataCommandManager(CommandManager):
         # Filter to find items in the DB that were not in the current scrape
         filtered_media = list(
             filter(
-                lambda x: str(x["media_id"]) not in curr_media_set
+                lambda x: (str(x["media_id"]), str(x["post_id"])) not in observed
                 and arrow.get(x.get("posted_at") or 0).is_between(
                     arrow.get(args.after or 0), args.before
                 )
