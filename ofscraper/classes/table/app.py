@@ -821,8 +821,11 @@ class InputApp(App):
         self._filter_runner()
 
     def _filter_runner(self):
-        with mutex:
-            self._filtered_rows = filters.filter_media_rows(self.table_data, self.query_one)
+        try:
+            with mutex:
+                self._filtered_rows = filters.filter_media_rows(self.table_data, self.query_one)
+        except filters.InvalidFilter as exc:
+            self.notify(f"{exc} Keeping previous results.", severity="warning")
 
     def update_input(self, col_name, value):
         try:
@@ -1026,8 +1029,11 @@ class InputApp(App):
         self.update_post_search_info()
 
     def _post_filter_runner(self) -> None:
-        with mutex:
-            self._filtered_post_rows = filters.filter_post_rows(self.post_data, self.query_one)
+        try:
+            with mutex:
+                self._filtered_post_rows = filters.filter_post_rows(self.post_data, self.query_one)
+        except filters.InvalidFilter as exc:
+            self.notify(f"{exc} Keeping previous results.", severity="warning")
 
     def filter_post_table(self) -> None:
         self._post_filter_runner()

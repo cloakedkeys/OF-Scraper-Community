@@ -501,6 +501,25 @@ def test_a_two_part_length_fills_hours_and_minutes(table_env):
 # ----------------------------------------------------------------------
 
 
+def test_invalid_date_keeps_previous_results(table_env):
+    async def steps(app, pilot):
+        bound = app.query_one("#minDate")
+        bound.value = "2025-01-01"
+        app.filter_table()
+        assert not app._filtered_rows
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        bound.value = "invalid"
+        app.filter_table()
+        assert notices and not app._filtered_rows
+        bound.value = ""
+        app.query_one("#price").compare = lambda value: int("invalid")
+        app.filter_table()
+        assert "price" in notices[-1] and not app._filtered_rows
+
+    _drive([_row(1)], steps)
+
+
 def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
     media_rows = [
         _row(1, post_date="2024-05-01 12:00:00"),
