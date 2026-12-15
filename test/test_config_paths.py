@@ -96,6 +96,7 @@ def test_tests_never_use_the_real_config_folder():
 
 def test_blank_temp_folder_skips_cleanup(monkeypatch, tmp_path):
     from types import SimpleNamespace
+
     from ofscraper.utils.paths import paths
 
     monkeypatch.chdir(tmp_path)
