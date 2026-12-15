@@ -285,6 +285,32 @@ def store(monkeypatch):
     return saved
 
 
+def test_profile_change_rebinds_column_preferences(monkeypatch, tmp_path):
+    from ofscraper.utils.config import file as config_file
+    from ofscraper.managers.profile import ProfileManager
+    from ofscraper.utils.cache import cache
+    from ofscraper.utils import settings
+    from ofscraper.utils.args import globals as args_globals
+
+    monkeypatch.setattr(
+        config_file.common_paths, "get_config_path", lambda: tmp_path / "config.json"
+    )
+    config_file.make_config()
+    monkeypatch.setattr(cache, "cache", None)
+    monkeypatch.setattr(settings, "settings", {})
+    monkeypatch.setattr(args_globals, "args", settings.get_args(copy=True))
+    profile = ProfileManager()
+    profile.switch_profile("first_profile")
+    first = cache.common_paths.getcachepath()
+    columns.ColumnPrefs().apply(["username"], [], save=True)
+    profile.switch_profile("second_profile")
+    assert cache.common_paths.getcachepath() != first
+    second = columns.ColumnPrefs()
+    second.load()
+    cache.close()
+    assert second.media == columns.ColumnPrefs().media
+
+
 def test_load_with_nothing_saved_hides_the_extra_columns(store):
     prefs = columns.ColumnPrefs()
     prefs.load()
