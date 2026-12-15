@@ -244,6 +244,24 @@ def test_repeat_scan_reaches_the_oldest_missing_copy(env, monkeypatch, area, sav
         assert asyncio.run(pending.get_posts_missing_media(MODEL_ID, USERNAME)) == set()
 
 
+def test_pending_reads_media_types_given_as_one_string(monkeypatch):
+    from types import SimpleNamespace
+
+    from ofscraper.data.api.common import pending
+
+    monkeypatch.setattr(pending.settings, "allow_dupes", lambda: True)
+    monkeypatch.setattr(
+        pending.settings, "get_settings", lambda: SimpleNamespace(mediatypes="Images, videos")
+    )
+    rows = [
+        {"media_id": 1, "post_id": 1, "media_type": "images"},
+        {"media_id": 2, "post_id": 1, "media_type": "videos"},
+        {"media_id": 3, "post_id": 1, "media_type": "audios"},
+    ]
+    missing = asyncio.run(pending.missing_rows(rows, set(), None, MODEL_ID, USERNAME))
+    assert [row["media_id"] for row in missing] == [1, 2]
+
+
 def test_on_force_model_unique_reads_pairs_of_this_creator(env):
     env.stub.allow_dupe_downloads = True
     env.stub.force_model_unique = True
@@ -818,21 +836,3 @@ def test_fansly_skip_purchased_every_copy_gets_a_row(harness, settings_stub):
     harness.run()
     assert got == [(101, 1)]
     assert sorted(saved) == [(101, 1), (101, 2)]
-
-
-def test_pending_reads_media_types_given_as_one_string(monkeypatch):
-    from types import SimpleNamespace
-
-    from ofscraper.data.api.common import pending
-
-    monkeypatch.setattr(pending.settings, "allow_dupes", lambda: True)
-    monkeypatch.setattr(
-        pending.settings, "get_settings", lambda: SimpleNamespace(mediatypes="Images, videos")
-    )
-    rows = [
-        {"media_id": 1, "post_id": 1, "media_type": "images"},
-        {"media_id": 2, "post_id": 1, "media_type": "videos"},
-        {"media_id": 3, "post_id": 1, "media_type": "audios"},
-    ]
-    missing = asyncio.run(pending.missing_rows(rows, set(), None, MODEL_ID, USERNAME))
-    assert [row["media_id"] for row in missing] == [1, 2]
