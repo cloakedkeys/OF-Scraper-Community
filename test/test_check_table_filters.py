@@ -653,3 +653,11 @@ def test_fractional_length_cell_filter_keeps_its_source_row():
             assert [r["index"] for r in app._filtered_rows] == [idx + 1]
 
     _drive([rows[0]], steps)
+
+
+def test_a_new_date_field_starts_with_no_cached_bounds():
+    from ofscraper.classes.table.fields.datefield import DateField
+
+    field = DateField("post_date")
+    # set before it is mounted, so nothing reads a missing attribute
+    assert (field._date_inputs, field._last_bounds, field._days) == ((), None, (None, None))

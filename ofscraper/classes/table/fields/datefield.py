@@ -28,6 +28,10 @@ class DateField(Container):
         super().__init__(id=name, classes="container")
         self.filter_name = name
         self.label_text = label or "Post Date (YYYY.MM.DD or YYYY-MM-DD)"
+        # the two inputs, found once mounted, and the bounds last parsed
+        self._date_inputs = ()
+        self._last_bounds = None
+        self._days = (None, None)
 
     def compose(self):
         yield Label(self.label_text)
@@ -43,7 +47,6 @@ class DateField(Container):
         Runs immediately after the widget is drawn.
         """
         self._date_inputs = tuple(self.query(Input))
-        self._last_bounds = None
         prefix = "posted" if self.filter_name in {"post_date", "post_post_date"} else self.filter_name
 
         min_val = getattr(settings.get_settings(), f"{prefix}_after", None)
@@ -93,6 +96,8 @@ class DateField(Container):
             return None
 
     def compare(self, value):
+        if not self._date_inputs:
+            self._date_inputs = tuple(self.query(Input))
         lower, upper = self._date_inputs
         bounds = (lower.value, upper.value)
         if bounds != self._last_bounds:
