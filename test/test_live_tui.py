@@ -94,9 +94,14 @@ def test_tick_updates_live_app_and_ignores_shutdown(tui_env):
             app._live_thread.stop(timeout=5)
             app._on_tick()
             assert app._poll_state == "finished"
+            timer = app._tick_timer
+            stop = MagicMock(wraps=timer.stop)
+            timer.stop = stop
 
         # Deliver a late tick deterministically, after Textual removes the table.
         app._on_tick()
+        # and the app stopped its own interval when it unmounted
+        stop.assert_called()
 
     asyncio.run(run())
 
