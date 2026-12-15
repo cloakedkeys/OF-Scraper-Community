@@ -201,7 +201,9 @@ def test_verify_keeps_a_shared_file_for_an_unaffected_media(tmp_path, reverse):
     ]
     db, lib = make_library(tmp_path, rows[::-1] if reverse else rows)
     for apply in (False, True):
-        creator, = verify.verify([db], apply=apply, reset_size_differs=True)["creators"]
+        report = verify.verify([db], apply=apply, reset_size_differs=True)
+        creator, = report["creators"]
+        assert report["totals"]["shared_files_kept"] == 1
         assert creator["files_to_move_aside"] == 0
         assert creator["shared_paths_kept"] == [str(lib / "same.jpg")]
         assert creator["media_to_reset"] == 1

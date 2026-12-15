@@ -324,8 +324,8 @@ def _to_reset(found, options, left_alone=()):
     # Match the filesystem's spelling even when two rows differ in case.
     if not moving:
         return resetting, [], []
-    key = _Spellings().key
-    candidates = {key(path): path for path in sorted(moving)}
+    spelling = _Spellings().key
+    candidates = {spelling(path): path for path in sorted(moving)}
     selected = set(resetting)
     shared = set()
     for owner, entry in found.items():
@@ -333,7 +333,7 @@ def _to_reset(found, options, left_alone=()):
             continue
         for path in entry["paths"]:
             disk_path = entry["on_disk"].get(path, path)
-            held = candidates.pop(key(disk_path), None)
+            held = candidates.pop(spelling(disk_path), None)
             if held:
                 shared.add(held)
     return resetting, [[p, _bad_name(p)] for p in candidates.values()], sorted(shared)
@@ -785,7 +785,7 @@ def undo_postgres(database_url, creator, undo_file, site=None, apply=False):
 def _add(report, result):
     report["creators"].append(result)
     for key in (*FINDINGS, "not_recoverable", "media_checked", "media_to_reset", "media_reset",
-                "hash_not_recorded", "untracked", "not_in_database"):
+                "hash_not_recorded", "untracked", "not_in_database", "shared_files_kept"):
         if key in result:
             report["totals"][key] += result[key]
     if result.get("left_alone"):
