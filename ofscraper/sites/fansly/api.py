@@ -198,10 +198,11 @@ async def timeline_pages(c, account_id, wall_id="", after=None, before=None, rep
         page = response.get("posts") or []
         if not page:
             return
-        cursor = _older_cursor(page, after, seen)
+        # yielded first: a page that repeats a cursor can still hold new items
         yield normalize.posts(
             response, await missing_media(c, response, report), report=report
         )
+        cursor = _older_cursor(page, after, seen)
         if cursor is None:
             return
     raise RuntimeError("Fansly reached the page limit before the scan finished")
@@ -297,8 +298,9 @@ async def messages_pages(c, group_id, after=None, before=None):
         page = response.get("messages") or []
         if not page:
             return
-        cursor = _older_cursor(page, after, seen)
+        # yielded first: a page that repeats a cursor can still hold new items
         yield normalize.messages(response, await missing_media(c, response))
+        cursor = _older_cursor(page, after, seen)
         if cursor is None:
             return
     raise RuntimeError("Fansly reached the page limit before the scan finished")

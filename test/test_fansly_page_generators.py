@@ -296,3 +296,28 @@ def test_unfinished_pages_raise_before_the_caller_can_mark_a_full_scan(
     with pytest.raises(RuntimeError, match="page limit|cursor"):
         asyncio.run(consume())
     assert len(server.log) == min(limit, 2)
+
+
+@pytest.mark.parametrize("area", ["posts", "messages"])
+def test_a_stalled_page_still_yields_its_new_items(monkeypatch, fansly, area):
+    def make(n):
+        return message(n) if area == "messages" else {
+            "id": str(n), "accountId": str(CREATOR_ID), "createdAt": BASE_TIME,
+        }
+
+    replies = [[make(900)], [make(901), make(900)]]
+    server = FakeSession(lambda *_: envelope({area: replies.pop(0)}))
+    if area == "posts":
+        generator = api.timeline_pages(server, CREATOR_ID)
+    else:
+        generator = api.messages_pages(server, GROUP_ID)
+    found = []
+
+    async def consume():
+        async for batch in generator:
+            found.extend(str(item["id"]) for item in batch)
+
+    with pytest.raises(RuntimeError, match="cursor"):
+        asyncio.run(consume())
+    # 901 came on the page that repeated the cursor: it's kept
+    assert "901" in found
