@@ -789,3 +789,15 @@ def test_fansly_skip_purchased_every_copy_gets_a_row(harness, settings_stub):
     harness.run()
     assert got == [(101, 1)]
     assert sorted(saved) == [(101, 1), (101, 2)]
+
+
+def test_check_keeps_recorded_path_after_template_change(env, monkeypatch):
+    items = first_post_saved(env)
+    before = rows(env)
+    env.stub.metadata = "check"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[0], USERNAME, MODEL_ID, FakePlaceholder(env.out / "new.jpg"),
+    ))
+    assert rows(env) == before
