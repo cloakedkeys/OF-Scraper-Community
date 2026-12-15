@@ -530,12 +530,16 @@ class LiveWatcher:
             while not stop.is_set():
                 wake.clear()
                 if revision != self._scope_revision:
-                    # Never drain an old queue after a scope change, even if
-                    # the next lookup fails.
                     revision = self._scope_revision
-                    queue.clear()
-                    self._force_poll = False
-                    poll = True
+                    if self.once and not poll:
+                        # Removing a creator narrows the one-shot result. Only
+                        # an explicit poll may add newly live creators to it.
+                        queue = select_streams(queue, excluded=self.excluded_usernames)
+                    else:
+                        # Discard stale work even if the next lookup fails.
+                        queue.clear()
+                        self._force_poll = False
+                        poll = True
                 if poll:
                     events.emit_sync("live_poll", state="polling", site=self.site)
                     try:

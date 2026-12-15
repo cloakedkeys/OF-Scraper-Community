@@ -1243,6 +1243,34 @@ def test_a_lookup_row_shows_only_in_the_all_filter(status, filter_mode):
     assert not store.should_show(entry, filter_mode)
 
 
+@pytest.mark.parametrize("poll_again", [False, True])
+def test_once_removal_prunes_queue_without_requesting_a_poll(tui_env, poll_again):
+    async def scenario():
+        polls = 0
+        started = []
+
+        async def fetch():
+            nonlocal polls
+            polls += 1
+            names = ["active", "removed", "waiting"] if polls == 1 else ["waiting", "later"]
+            return [{"accountId": f"id-{name}", "username": name} for name in names]
+
+        async def record(stream, creator_stop):
+            started.append(stream["username"])
+            if stream["username"] == "active":
+                watcher.remove_username("removed")
+                watcher.remove_username("active", account_id="id-active")
+                if poll_again:
+                    watcher.request_poll()
+
+        watcher = fansly_live.LiveWatcher(fetch, record, max_concurrent=1, once=True)
+        await watcher.run()
+        assert polls == (2 if poll_again else 1)
+        assert started == ["active", "waiting"] + (["later"] if poll_again else [])
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
 def test_scope_change_during_poll_does_not_start_old_targets():
     async def scenario():
         started = []
