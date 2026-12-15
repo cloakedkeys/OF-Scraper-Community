@@ -267,6 +267,64 @@ def test_path_map_finds_files_stash_sees_elsewhere(library):
     assert report["totals"]["updated"] == 1
 
 
+@pytest.mark.parametrize(
+    "local, source_sep, remote, target_sep",
+    [
+        (r"D:\dl", "\\", "/data", "/"),
+        ("/dl", "/", r"D:\data", "\\"),
+    ],
+)
+def test_scan_uses_the_parents_of_the_mapped_files(
+    library, monkeypatch, local, source_sep, remote, target_sep
+):
+    db, _ = library
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "UPDATE medias SET directory = CASE WHEN media_id = 1 THEN ? ELSE ? END",
+            [local + source_sep + name for name in ("one", "two")],
+        )
+    parents = [remote + target_sep + name for name in ("one", "two")]
+    stash = FakeStash(
+        scenes=[parents[0] + target_sep + "post.mp4"],
+        images=[parents[1] + target_sep + "post.jpg"],
+    )
+    scanned = []
+    monkeypatch.setattr(stash_sync, "scan", lambda client, folders: scanned.extend(folders))
+    result = sync([db], stash, apply=True, mappings=[(local, remote)], do_scan=True)
+    assert scanned == parents
+    assert result["totals"]["updated"] == 2
+
+
+def test_missing_directory_stops_scan_before_any_mutation(library):
+    db, _ = library
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE medias SET directory = NULL")
+    stash = FakeStash()
+    with pytest.raises(StashError, match="folder"):
+        sync([db], stash, apply=True, do_scan=True)
+    assert not stash.mutations
+
+
+def test_a_downloaded_audio_without_a_folder_does_not_stop_the_scan(library, monkeypatch):
+    db, _ = library
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE medias SET directory = NULL WHERE media_type = 'Audios'")
+    scanned = []
+    monkeypatch.setattr(stash_sync, "scan", lambda client, folders: scanned.extend(folders))
+    result = sync([db], FakeStash(), apply=True, do_scan=True)
+    # audio has no Stash item: it is counted, not scanned
+    assert scanned and result["totals"]["unsupported_type"] == 1
+
+
+@pytest.mark.parametrize("mapping", [("", "/data"), ("/source", " ")])
+def test_empty_map_stops_before_scan(library, mapping):
+    db, _ = library
+    stash = FakeStash()
+    with pytest.raises(StashError, match="--path-map"):
+        sync([db], stash, apply=True, do_scan=True, mappings=[mapping])
+    assert not stash.mutations
+
+
 def test_map_path():
     assert map_path(r"C:\dl\a\b.jpg", [(r"C:\dl", "/data")]) == "/data/a/b.jpg"
     assert map_path(r"C:\dl2\b.jpg", [(r"C:\dl", "/data")]) == r"C:\dl2\b.jpg"
@@ -1147,3 +1205,20 @@ def test_stash_details_start_a_line_at_each_block(raw, details):
     entry = {"posts": [("2026-10-31 12:00:00", "1001")], "sources": {"1001": {"Timeline"}}}
     meta = stash_sync.describe(entry, {"1001": ("posts", raw)}, "a creator")
     assert meta["details"] == details
+
+
+def test_a_name_on_both_sites_is_a_performer_for_each(monkeypatch):
+    calls = []
+
+    def find_or_create(client, entity, name, apply, extra=None, disambiguation=None):
+        calls.append((name, extra["urls"][0], disambiguation))
+        return len(calls)
+
+    monkeypatch.setattr(stash_sync, "find_or_create", find_or_create)
+    sites = list(stash_sync.SITES)
+    metadata = stash_sync._Metadata(None, True, None, None, True, False, set(sites))
+    ids = [metadata.performer_id(site, "a_creator") for site in sites]
+    assert ids == [1, 2]
+    assert [label for _, _, label in calls] == [stash_sync.SITES[s]["label"] for s in sites]
+    # and each one is looked up once
+    assert metadata.performer_id(sites[0], "A_Creator") == 1
