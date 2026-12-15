@@ -3,9 +3,6 @@ from ofscraper.utils import settings
 
 
 class DownloadField(SelectField):
-    def __init__(self, name: str, label: str | None = None) -> None:
-        super().__init__(name=name, classes="container", label=label)
-
     def default_label(self):
         return "Download Type (Normal vs DRM/Protected)"
 
@@ -32,4 +29,4 @@ class DownloadField(SelectField):
     def compare(self, value):
         # With both types checked, rows without a download type are shown too
         selected = self.selected
-        return len(selected) == 2 or value in selected
+        return len(selected) == len(self._selections) or value in selected

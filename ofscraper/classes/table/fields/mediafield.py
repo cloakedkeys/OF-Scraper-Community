@@ -5,9 +5,6 @@ MEDIA_TYPES = ("Videos", "Images", "Audios")
 
 
 class MediaField(SelectField):
-    def __init__(self, name: str, label: str | None = None) -> None:
-        super().__init__(name=name, classes="container", label=label)
-
     def default_label(self):
         return "Media Type (checked = shown)"
 
@@ -34,9 +31,6 @@ class PostMediaField(SelectField):
 
     With nothing checked, every post is shown.
     """
-
-    def __init__(self, name: str) -> None:
-        super().__init__(name=name, classes="container")
 
     def labels(self):
         return ["Contains Media (none = any;", "checked = contain 1+ of mediatype)"]

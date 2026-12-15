@@ -9,6 +9,7 @@ RESPONSE_TYPES = (
     ("Stories", "stories"),
     ("Highlights", "highlights"),
     ("Messages", "message"),
+    ("Purchased", "purchased"),
 )
 
 ALIASES = {
@@ -20,9 +21,6 @@ ALIASES = {
 
 
 class ResponseField(SelectField):
-    def __init__(self, name: str, label: str | None = None) -> None:
-        super().__init__(name=name, classes="container", label=label)
-
     def default_label(self):
         return "Post Type (checked = shown)"
 
@@ -37,8 +35,12 @@ class ResponseField(SelectField):
         return ALIASES.get(normalized, normalized)
 
     def update_table_val(self, val):
+        # a type the list doesn't have leaves the selection as it is
         value = self._normalize(val)
-        self.show_only(*([value] if value in self._selections else []))
+        if value in self._selections:
+            self.show_only(value)
 
     def compare(self, value):
-        return self._normalize(value) in self.selected
+        # every type checked shows every row, even one of a type not listed
+        selected = self.selected
+        return len(selected) == len(self._selections) or self._normalize(value) in selected

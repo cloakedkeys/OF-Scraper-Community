@@ -22,7 +22,7 @@ class SelectField(Widget):
     }
     """
 
-    def __init__(self, name: str, classes=None, label: str | None = None) -> None:
+    def __init__(self, name: str, classes="container", label: str | None = None) -> None:
         name = name.lower()
         super().__init__(id=name, classes=classes)
         self.filter_name = name
