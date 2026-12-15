@@ -624,6 +624,37 @@ def test_worker_redraws_on_app_thread(table_env, monkeypatch):
     _drive([_row(1)], steps)
 
 
+def test_workers_never_call_textual_from_their_own_thread(table_env, monkeypatch):
+    import threading
+
+    async def steps(app, pilot):
+        # call_later isn't thread-safe: it must run on the app's thread
+        threads = []
+        real = app.call_later
+
+        def record(*args, **kwargs):
+            threads.append(threading.get_ident())
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(app, "call_later", record)
+        console = app.query_one("#console_page_log")
+        await asyncio.to_thread(app.update_cell_state, "1", "[downloaded]", "bold green")
+        await asyncio.to_thread(console.write, "from a worker")
+        await pilot.pause()
+        assert threads and set(threads) == {threading.get_ident()}
+
+    _drive([_row(1)], steps)
+
+
+def test_a_redraw_without_a_style_keeps_the_row_colors(table_env):
+    async def steps(app, pilot):
+        app.update_cell_state("1", "[downloaded]")
+        await pilot.pause()
+        assert str(app.table.get_cell("1", "download_cart").style) != "white"
+
+    _drive([_row(1)], steps)
+
+
 def test_a_readable_date_bound_still_filters(table_env):
     media_rows = [
         _row(1, post_date="2024-05-01 12:00:00"),

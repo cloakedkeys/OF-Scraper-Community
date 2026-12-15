@@ -1,4 +1,5 @@
 import threading
+from functools import partial
 
 from textual.widgets import RichLog
 
@@ -16,9 +17,13 @@ class OutConsole(RichLog):
         if owner is None or not owner.is_running:
             return self
         if threading.get_ident() != owner._thread_id:
+            # call_later isn't thread-safe, so hand it to the app's loop. Not
+            # call_from_thread: a log line must not wait for the UI.
             try:
-                owner.call_later(self._write_ui, *args, **kwargs)
-            except RuntimeError:
+                owner._loop.call_soon_threadsafe(
+                    partial(owner.call_later, self._write_ui, *args, **kwargs)
+                )
+            except (AttributeError, RuntimeError):
                 # The event loop closed after the running check.
                 return self
             return self

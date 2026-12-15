@@ -43,6 +43,9 @@ class _Cell:
 
 
 class _FakeTable:
+    # both columns shown
+    ordered_columns_keys = ["download_cart", "downloaded"]
+
     def __init__(self):
         self.cells = {}
 

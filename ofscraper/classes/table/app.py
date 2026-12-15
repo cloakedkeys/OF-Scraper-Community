@@ -772,7 +772,7 @@ class InputApp(App):
             row_queue.put(ele)
         log.info(f"Number of Downloads sent to queue {len(cart)}")
 
-    def update_cell_state(self, row_key, new_state, style="white"):
+    def update_cell_state(self, row_key, new_state, style=None):
         """Allows background threads to safely update the table state and UI"""
         if threading.get_ident() != self._thread_id:
             # Commit the result on the UI thread before the worker continues.
@@ -781,17 +781,20 @@ class InputApp(App):
                 self.cart.set_state(row_key, new_state)
                 return
             try:
-                self.call_from_thread(self.cart.set_state, row_key, new_state)
+                self.call_from_thread(self._commit_result, row_key, new_state, style)
             except (RuntimeError, CancelledError):
                 # The loop stopped after the running check.
                 self.cart.set_state(row_key, new_state)
-                return
-            # The result is already recorded if shutdown wins this race.
-            with suppress(RuntimeError):
-                self.call_later(self._draw_result, str(row_key), new_state, style)
             return
         self.cart.set_state(row_key, new_state)
         self._draw_result(str(row_key), new_state, style)
+
+    def _commit_result(self, row_key, new_state, style):
+        # On the UI thread, where call_later is safe
+        self.cart.set_state(row_key, new_state)
+        # The result is already recorded if shutdown wins this race.
+        with suppress(RuntimeError):
+            self.call_later(self._draw_result, str(row_key), new_state, style)
 
     def _draw_result(self, row_key, new_state, style):
         try:
@@ -799,10 +802,12 @@ class InputApp(App):
             for row in self._current_page_rows("main"):
                 if str(row["index"]) == row_key:
                     cart, downloaded = get_styled(row, ("download_cart", "downloaded"))
-                    if cart.plain == new_state:
+                    if style is not None and cart.plain == new_state:
                         cart.style = style
                     self.table.update_cell_at_key(row_key, "download_cart", cart)
-                    self.table.update_cell_at_key(row_key, "downloaded", downloaded)
+                    # the column can be hidden
+                    if "downloaded" in self.table.ordered_columns_keys:
+                        self.table.update_cell_at_key(row_key, "downloaded", downloaded)
                     break
         except Exception:
             pass
