@@ -296,6 +296,7 @@ def load_main_config():
         "OFSC_METADATA_DEFAULT", "{configpath}/{profile}/.data/{model_id}"
     )
 
+    # --- Fixed values ---
     # RESPONSE_TYPE_DEFAULT: Default for the `responsetype` map in `config.json`.
     # `OFSC_RESPONSE_TYPE_DEFAULT` can replace it with a JSON object.
     response_type_default_env = os.getenv("OFSC_RESPONSE_TYPE_DEFAULT")

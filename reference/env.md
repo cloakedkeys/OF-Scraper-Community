@@ -212,6 +212,11 @@ How often, in days, a Fansly download run scans a creator's timeline and message
 | <a id="dir_format_default"></a>`OFSC_DIR_FORMAT_DEFAULT`<br>Key: `DIR_FORMAT_DEFAULT` | **Default:** `'{model_username}/{responsetype}/{mediatype}/'`. Default for `file_options.dir_format`. |
 | <a id="file_format_default"></a>`OFSC_FILE_FORMAT_DEFAULT`<br>Key: `FILE_FORMAT_DEFAULT` | **Default:** `'{filename}.{ext}'`. Default for `file_options.file_format`. |
 | <a id="metadata_default"></a>`OFSC_METADATA_DEFAULT`<br>Key: `METADATA_DEFAULT` | **Default:** `'{configpath}/{profile}/.data/{model_id}'`. Default for `metadata` (folder pattern for each creator's `user_data.db`). |
+
+#### Fixed values
+
+| Variable / Key | Description |
+|---|---|
 | <a id="response_type_default"></a>`OFSC_RESPONSE_TYPE_DEFAULT`<br>Key: `RESPONSE_TYPE_DEFAULT` | **Default:** a dict of 9 entries (see the source). Default for the `responsetype` map in `config.json`. `OFSC_RESPONSE_TYPE_DEFAULT` can replace it with a JSON object. |
 | <a id="filter_default"></a>`OFSC_FILTER_DEFAULT`<br>Key: `FILTER_DEFAULT` | **Default:** `['Images', 'Audios', 'Videos']`. Default for `download_options.filter` (media types to download; accepts a comma-separated list via `OFSC_FILTER_DEFAULT`). |
 | <a id="ssl_validation_default"></a>`OFSC_SSL_VALIDATION_DEFAULT`<br>Key: `SSL_VALIDATION_DEFAULT` | **Default:** `'custom'`. The default for `advanced_options.ssl_verify`, used when the config has no usable value. |
