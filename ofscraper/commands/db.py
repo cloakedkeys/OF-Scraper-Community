@@ -1,7 +1,5 @@
 import csv
-import datetime
 import logging
-import time
 from collections import OrderedDict
 
 import arrow
@@ -31,6 +29,7 @@ from ofscraper.db.operations_.media import (
 )
 from ofscraper.db.operations_.wrapper import DatabaseMissing
 from ofscraper.utils.context.run_async import run as run_async
+from ofscraper.utils.dates import duration_seconds
 from ofscraper.utils.logs.other import add_other_handler
 
 
@@ -55,8 +54,6 @@ class DBManager:
 
     def print_media(self):
         self.get_wanted_media()
-        # allow logs to  print
-        time.sleep(1.5)
         self.print_dictionary_table()
         if settings.get_settings().export:
             self.clean_dictionaries()
@@ -396,14 +393,7 @@ class DBManager:
     def _convert_seconds(self, dictionary):
         if not dictionary.get("duration"):
             return 0
-        x = time.strptime(
-            ":".join(dictionary.get("duration").split(":")[-3:]), "%H:%M:%S"
-        )
-        curr_sec = datetime.timedelta(
-            hours=x.tm_hour, minutes=x.tm_min, seconds=x.tm_sec
-        ).total_seconds()
-        day_sec = int(dictionary.get("duration").split(":")[0]) * 3600
-        return curr_sec + day_sec
+        return duration_seconds(dictionary["duration"])
 
 
 def db():

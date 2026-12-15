@@ -30,7 +30,6 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -266,8 +265,6 @@ def table(env, monkeypatch):
     }.items():
         setattr(env.stub, name, value)
     monkeypatch.setattr(settings, "get_args", lambda *a, **k: args["now"])
-    monkeypatch.setattr(db_mod, "time", SimpleNamespace(
-        sleep=lambda s: None, strptime=time.strptime))
     shown = []
     monkeypatch.setattr(
         db_mod.DBManager, "print_dictionary_table",

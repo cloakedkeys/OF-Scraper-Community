@@ -515,7 +515,6 @@ def test_db_all_areas_export_has_only_each_creators_rows(tmp_path, monkeypatch):
         db_command.manager, "Manager", SimpleNamespace(current_model_manager=model_manager)
     )
     monkeypatch.setattr(db_command.actions, "select_areas", lambda: None)
-    monkeypatch.setattr(db_command.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(db_command.DBManager, "print_dictionary_table", lambda self: None)
     args = SimpleNamespace(
         download_area=ALL_AREAS,

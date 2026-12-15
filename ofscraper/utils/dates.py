@@ -53,6 +53,24 @@ def resetLogDate():
     setLogDate()
 
 
+def duration_seconds(value):
+    """Seconds from the database's DD:HH:MM:SS, legacy HH:MM:SS or numeric seconds."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not value:
+        return 0.0
+    parts = str(value).split(":")
+    if len(parts) == 3:
+        parts.insert(0, "0")
+    if len(parts) != 4:
+        return 0.0
+    try:
+        days, hours, minutes, seconds = map(int, parts)
+    except ValueError:
+        return 0.0
+    return float(days * 86400 + hours * 3600 + minutes * 60 + seconds)
+
+
 def format_seconds(total_seconds):
     """
     Formats a given time in seconds to "dd:hh:mm:ss" format.

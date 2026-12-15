@@ -185,7 +185,6 @@ def test_export_keeps_every_creators_rows(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(db_command.actions, "select_areas", lambda: None)
     monkeypatch.setattr(db_command, "DBManager", FakeDBManager)
-    monkeypatch.setattr(db_command.time, "sleep", lambda seconds: None)
     export = tmp_path / "out"
     monkeypatch.setattr(db_command.settings, "get_settings", lambda: SimpleNamespace(export=export))
 

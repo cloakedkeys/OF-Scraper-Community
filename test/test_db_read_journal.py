@@ -244,7 +244,6 @@ def run_command(tmp_path, monkeypatch, caplog):
             ),
         )
         monkeypatch.setattr(db_command.actions, "select_areas", lambda: None)
-        monkeypatch.setattr(db_command.time, "sleep", lambda seconds: None)
         # the table's printing sets up log handlers; the rows are checked
         monkeypatch.setattr(
             db_command.DBManager, "print_dictionary_table", lambda self: None
