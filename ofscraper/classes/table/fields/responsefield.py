@@ -45,10 +45,11 @@ class ResponseField(SelectField):
         yield SelectionList(*self._selections.values())
 
     def update_table_val(self, val):
-        self.query_one(SelectionList).deselect_all()
         selection = self._selections.get(self._normalize(val))
         if selection is not None:
-            self.query_one(SelectionList).select(selection)
+            options = self.query_one(SelectionList)
+            options.deselect_all()
+            options.select(selection)
 
     @staticmethod
     def _normalize(value):

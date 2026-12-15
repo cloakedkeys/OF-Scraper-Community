@@ -119,6 +119,19 @@ def test_response_cell_semicolon_selects_its_option():
     _drive([rows[0]], steps)
 
 
+def test_unknown_response_shortcut_keeps_all_types_selected(table_env):
+    async def steps(app, pilot):
+        options = app.query_one("#responsetype").query_one(SelectionList)
+        app.table.move_cursor(row=0, column=app.table.ordered_columns_keys.index("responsetype"))
+        app.table.focus()
+        await pilot.press(";")
+        app.filter_table()
+        assert len(options.selected) == options.option_count
+        assert app.table.row_count == 2
+
+    _drive([_row(1, responsetype="Unknown"), _row(2)], steps)
+
+
 def test_purchased_visible_with_all_post_types_selected(table_env):
     from ofscraper.classes.of.posts import Post
 
