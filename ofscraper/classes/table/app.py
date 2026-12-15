@@ -30,6 +30,7 @@ from ofscraper.classes.table.utils.lock import mutex
 from ofscraper.classes.table.utils.names import (
     PINNED_COLUMNS,
     POST_EXTRA_COLUMNS,
+    get_col_names,
     get_input_names,
 )
 from ofscraper.commands.scraper.actions.download import stop
@@ -803,10 +804,13 @@ class InputApp(App):
 
     def init_sort(self):
         options = settings.get_settings()
-        self.media_sort = SortState(
-            options.mediasort or options.db_sort or "number",
-            bool(options.media_desc),
+        # the first that names a column: the main menu's --media-sort ("date")
+        # and --db-sort values aren't table columns
+        columns = set(get_col_names(show_extra=True))
+        key = next(
+            (k for k in (options.mediasort, options.db_sort) if k in columns), "number"
         )
+        self.media_sort = SortState(key, bool(options.media_desc))
         self._sort_media()
 
     def reset_sort(self):
@@ -855,6 +859,7 @@ class InputApp(App):
         self.reset_sort()
         self._insert_visible_table()
         self.init_cart_table()
+        self.update_cart_table()
         self.set_filtered_rows()
         self.pagers["main"].page = 1
         self.set_page()
