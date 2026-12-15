@@ -74,12 +74,17 @@ def _viewable(media) -> bool:
     return bool(getattr(media, "canview", False))
 
 
-def build_post_centric_rows(posts: list, username: str, model_id: int, start_index: int = 1) -> list[dict]:
+def build_post_centric_rows(
+    posts: list, username: str, model_id: int, start_index: int = 1, *, downloaded_copies=None
+) -> list[dict]:
     """Aggregate Post objects into post-centric rows with All vs. New media economics."""
-    try:
-        downloaded_ids = get_media_ids_downloaded_model_sync(model_id=model_id, username=username) or set()
-    except Exception:
-        downloaded_ids = set()
+    if downloaded_copies is not None:
+        downloaded_ids = {mid for mid, _ in downloaded_copies}
+    else:
+        try:
+            downloaded_ids = get_media_ids_downloaded_model_sync(model_id=model_id, username=username) or set()
+        except Exception:
+            downloaded_ids = set()
 
     media_to_posts = defaultdict(set)
     unlocked_or_free_ids = set(downloaded_ids)
@@ -123,11 +128,17 @@ def build_post_centric_rows(posts: list, username: str, model_id: int, start_ind
         )
 
         # 2. Deduplicated New-Media Metrics
+        # --allow-dupes requests a separate file per unlocked post. For a
+        # locked bundle, owned or viewable media still adds no purchase value.
+        per_post = is_unlocked and downloaded_copies is not None
         owned_pool = downloaded_ids if is_unlocked else unlocked_or_free_ids
         # Keep only the metadata needed to update New figures on completion.
         new_items = {}
         for m in all_items:
-            if m.id is None or m.id in new_items or m.id in owned_pool:
+            if m.id is None or m.id in new_items:
+                continue
+            owned = (m.id, post.id) in downloaded_copies if per_post else m.id in owned_pool
+            if owned:
                 continue
             kind = (m.mediatype or "").lower()
             seconds = _to_seconds(getattr(m, "numeric_duration", None) or getattr(m, "duration", None))
@@ -165,6 +176,7 @@ def build_post_centric_rows(posts: list, username: str, model_id: int, start_ind
             "text": post.db_sanitized_text or "",
             "_mediatypes": present_types,
             "_new_items": new_items,
+            "_per_post": per_post,
             "_sort_total_cost": price,
             "_sort_video_length": total_vid_sec,
             "_sort_audio_length": total_aud_sec,

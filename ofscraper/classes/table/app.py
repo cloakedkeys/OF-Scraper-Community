@@ -215,8 +215,6 @@ class InputApp(App):
                 self._prev_tab = btn_id
             if btn_id == "cart":
                 self.update_cart_table()
-            elif btn_id == "post_tab":
-                self._refresh_post_results()
             elif btn_id == "columns_tab":
                 self._sync_column_selectors()
             self.query_one(ContentSwitcher).current = self.TAB_PAGE_MAP[btn_id]
@@ -482,7 +480,10 @@ class InputApp(App):
             pass
 
     def set_active_tab(self, active_btn_id: str):
-        """Highlights the active tab button using Textual's native variants."""
+        """Refresh the active tab and highlight its button."""
+        if active_btn_id == "post_tab":
+            # Also covers returning from Columns after a download completed.
+            self._refresh_post_results()
         for btn_id in ["table", "post_tab", "cart", "console", "columns_tab"]:
             try:
                 btn = self.query_one(f"#{btn_id}", Button)
@@ -1003,10 +1004,29 @@ class InputApp(App):
         self._refresh_post_results()
 
     def _refresh_post_results(self) -> None:
+        table = self.post_table
+        cursor, offset = table.cursor_coordinate, table.scroll_offset
+        selected = table.coordinate_to_cell_key(cursor).row_key.value if table.row_count else None
         self.sync_post_cart_states()
         self._sort_posts()
         self._post_filter_runner()
+        if selected is not None and self._filtered_post_rows:
+            # Follow the same post through sorting and filtering. If it left
+            # the results, keep its position, clamped to the last result.
+            pager = self.pagers["post"]
+            size = self._per_page("post") or AMOUNT_PER_PAGE
+            previous = (pager.page - 1) * (pager.shown_per_page or size) + cursor.row
+            position = next(
+                (i for i, row in enumerate(self._filtered_post_rows) if str(row["index"]) == selected),
+                min(previous, len(self._filtered_post_rows) - 1),
+            )
+            page, row_index = divmod(position, size)
+            pager.page = page + 1
         self.set_post_page()
+        if selected is not None and table.row_count:
+            table.move_cursor(row=row_index, column=cursor.column)
+            if row_index == cursor.row:
+                table.scroll_to(*offset, animate=False)
         self.update_post_search_info()
 
     def _insert_post_visible_table(self) -> None:

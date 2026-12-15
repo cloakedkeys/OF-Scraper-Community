@@ -217,6 +217,129 @@ def test_post_table_cart_sync_filters_and_inspect(stub_env, monkeypatch):
     asyncio.run(drive())
 
 
+def _posts_app(monkeypatch, count):
+    monkeypatch.setattr(post_metrics, "get_media_ids_downloaded_model_sync", lambda **kw: set())
+    app = table_app.InputApp()
+    posts = [
+        _post_obj(n, 0, 1, [_media_obj(n, n, "images")])
+        for n in range(1, count + 1)
+    ]
+    app.post_data = post_metrics.build_post_centric_rows(posts, "creator_a", 1)
+    app.table_data = [_media_row(n, n, n) for n in range(1, count + 1)]
+    app.table_data[0]["download_cart"] = "[downloading]"
+    return app
+
+
+def test_background_completion_keeps_the_selected_post_and_scroll(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 60)
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+            table = app.post_table
+            table.focus()
+            table.move_cursor(row=42, column=1)
+            await pilot.pause()
+            offset = table.scroll_offset
+            assert offset.y > 0
+            app.update_cell_state("1", "[downloaded]")
+            await pilot.pause()
+            assert table.cursor_coordinate == Coordinate(42, 1)
+            assert table.scroll_offset == offset
+            await pilot.press("enter")
+            assert app.cart.cart_rows() == [app.table_data[42]]
+
+    asyncio.run(drive())
+
+
+def test_background_completion_follows_a_post_across_pages(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 5)
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.click("#post_tab")
+            app.query_one("#post_per_page_input").value = "2"
+            app.query_one("#post_min_new_media_input").value = "1"
+            app.filter_post_table()
+            app.handle_pagination("post", "post_next")
+            table = app.post_table
+            table.move_cursor(row=0, column=1)
+            app.update_cell_state("1", "[downloaded]")
+            await pilot.pause()
+            assert app.pagers["post"].page == 1
+            assert table.cursor_coordinate == Coordinate(1, 1)
+            assert table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value == "3"
+            # The selected post itself now leaves the filtered results.
+            app.update_cell_state("3", "[downloaded]")
+            await pilot.pause()
+            assert table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value == "4"
+
+    asyncio.run(drive())
+
+
+def test_applying_columns_refreshes_hidden_post_results(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 2)
+        async with app.run_test(size=(250, 60)) as pilot:
+            await pilot.click("#post_tab")
+            app.query_one("#post_min_new_media_input").value = "1"
+            app.filter_post_table()
+            await pilot.press("v")
+            assert app.query_one(ContentSwitcher).current == "columns_page"
+            app.update_cell_state("1", "[downloaded]")
+            app.query_one("#apply_columns").press()
+            await pilot.pause()
+            assert app.query_one(ContentSwitcher).current == "post_table_page"
+            assert [p["post_id"] for p in app._filtered_post_rows] == [2]
+            assert app.post_table.row_count == 1
+            assert app.post_data[0]["new_media"] == 0
+
+    asyncio.run(drive())
+
+
+@pytest.mark.parametrize("per_post", [False, True])
+@pytest.mark.parametrize("already_saved", [False, True])
+def test_add_new_agrees_with_shared_media_counts(stub_env, monkeypatch, per_post, already_saved):
+    import ofscraper.commands.check as check
+    from ofscraper.classes.of.posts import Post
+    from ofscraper.managers.postcollection import PostCollection
+
+    monkeypatch.setattr(
+        table_app.settings, "get_settings",
+        lambda: _Settings(allow_dupe_downloads=per_post, force_all=True),
+    )
+    files = {(7, 1): ("dir", "pic.jpg")} if already_saved else {}
+    monkeypatch.setattr(check, "media_type_keys", lambda item: ())
+    monkeypatch.setattr(check, "get_media_post_files_downloaded", lambda **kw: files)
+    monkeypatch.setattr(
+        post_metrics, "get_media_ids_downloaded_model_sync", lambda **kw: {7} if files else set()
+    )
+    collection = PostCollection()
+    for pid in (1, 2):
+        collection.add_post(Post({
+            "id": pid, "postedAt": "2024-01-01", "price": 0,
+            "media": [{"id": 7, "type": "photo", "canView": True, "files": {"full": {"url": "url"}}}],
+        }, 1, "creator_a", "timeline"))
+    monkeypatch.setattr(check, "check_user_dict", {"1": {"collection": collection}})
+    monkeypatch.setattr(check, "ROWS", [])
+    monkeypatch.setattr(check, "POST_ROWS", [])
+    asyncio.run(check.row_gather("creator_a", 1))
+    app = table_app.InputApp()
+    app.table_data = check.ROWS + [dict(_media_row(3, 1, 7), username="creator_b")]
+    app.post_data = check.POST_ROWS + [dict(index=3, post_id=1, username="creator_b", unlocked=True)]
+    expected = [2, 3] if per_post else [3]
+    if not already_saved:
+        app.cart.add_posts(app.post_data, new_only=True)
+        assert [r["index"] for r in app.cart.cart_rows()] == [1, *expected]
+        app.cart.clear_all()
+        app.cart.set_state("1", "[downloaded]")
+    app.sync_post_cart_states()
+    assert [p["new_media"] for p in check.POST_ROWS] == [0, int(per_post)]
+    app.cart.add_posts(app.post_data, new_only=True)
+    assert [r["index"] for r in app.cart.cart_rows()] == expected
+    # Manual adds may still intentionally request the other copy.
+    app.cart.add_posts([app.post_data[1]])
+    assert app.table_data[1]["download_cart"] == "[added]"
+
+
 def test_post_media_filter_and_header_widths(stub_env, monkeypatch):
     from textual.widgets import SelectionList
 
