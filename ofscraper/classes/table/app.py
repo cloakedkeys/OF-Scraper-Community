@@ -30,7 +30,6 @@ from ofscraper.classes.table.utils.lock import mutex
 from ofscraper.classes.table.utils.names import (
     PINNED_COLUMNS,
     POST_EXTRA_COLUMNS,
-    get_col_names,
     get_input_names,
 )
 from ofscraper.commands.scraper.actions.download import stop
@@ -803,6 +802,8 @@ class InputApp(App):
         sort_media_rows(self.table_data, self.media_sort.key, self.media_sort.reverse)
 
     def init_sort(self):
+        from ofscraper.classes.table.utils.names import get_col_names
+
         options = settings.get_settings()
         # the first that names a column: the main menu's --media-sort ("date")
         # and --db-sort values aren't table columns
