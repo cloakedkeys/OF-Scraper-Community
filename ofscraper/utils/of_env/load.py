@@ -3,7 +3,8 @@ import logging
 import os
 
 import yaml
-from dotenv import dotenv_values, load_dotenv
+from dotenv import dotenv_values, find_dotenv
+from dotenv.variables import parse_variables
 
 log = logging.getLogger("shared")
 
@@ -26,41 +27,63 @@ def _env_text(key, value):
     return str(value)
 
 
-# Only restore values this loader set and nobody else has changed since.
+def _dotenv(path, earlier):
+    """A .env file's values, with ${VAR} filled in as load_dotenv would after
+    the earlier files were applied: from the file, then those, then the
+    environment."""
+    values = {}
+    for key, value in dotenv_values(dotenv_path=path, interpolate=False).items():
+        if value is not None:
+            env = {**os.environ, **earlier, **values}
+            value = "".join(atom.resolve(env) for atom in parse_variables(value))
+        values[key] = value
+    return values
+
+
+# {key: (value before this loader set it, value it set)}, from the last load
 _overrides = {}
 
 
-def _restore(values):
-    for key, (original, applied) in values.items():
-        if os.environ.get(key) != applied:
+def load_env_files(values: list[str] | None):
+    """Apply the local .env, then each file in values in order: later ones win.
+
+    Every file is read before anything changes, so a file that can't be
+    read leaves the environment as the last load left it. A value set on an
+    earlier load that no file sets now goes back to what it was, unless
+    something else changed it since.
+    """
+    global _overrides
+    local = find_dotenv()
+    merged = {
+        key: value
+        for key, value in (_dotenv(local, {}) if local else {}).items()
+        # a bare KEY line in the local .env sets nothing, as load_dotenv does
+        if value is not None
+    }
+    merged.update(_read_files(values or [], merged))
+
+    # still as the last load left them: those are this loader's to change
+    previous = {
+        key: pair for key, pair in _overrides.items() if os.environ.get(key) == pair[1]
+    }
+    current = {}
+    for key, text in merged.items():
+        original = previous[key][0] if key in previous else os.environ.get(key)
+        os.environ[key] = text
+        current[key] = (original, text)
+    for key, (original, _applied) in previous.items():
+        if key in current:
             continue
         if original is None:
             os.environ.pop(key, None)
         else:
             os.environ[key] = original
-
-
-def load_env_files(values: list[str] | None):
-    """Apply files in order and undo overrides from removed files."""
-    global _overrides
-    previous = {
-        key: pair for key, pair in _overrides.items()
-        if os.environ.get(key) == pair[1]
-    }
-    _restore(previous)
-    current = {}
-    try:
-        # The local .env provides defaults for explicit files, in list order.
-        load_dotenv(override=True)
-        _apply_files(values or [], current)
-    except BaseException:
-        _restore(current)
-        os.environ.update({key: pair[1] for key, pair in previous.items()})
-        raise
     _overrides = current
 
 
-def _apply_files(values, current):
+def _read_files(values, local):
+    """{key: text} from the files, in order; nothing is applied."""
+    merged = {}
     for value in values:
         if not value:
             continue
@@ -71,7 +94,7 @@ def _apply_files(values, current):
         try:
             data = None
             if file_extension == ".env":
-                data = dotenv_values(dotenv_path=file_path)
+                data = _dotenv(file_path, {**local, **merged})
             elif file_extension in (".yaml", ".yml"):
                 with open(file_path, "r", encoding="utf-8") as f:
                     data = yaml.safe_load(f)
@@ -88,15 +111,10 @@ def _apply_files(values, current):
                         )
             else:
                 # Default to .env format if extension is unknown or missing
-                data = dotenv_values(dotenv_path=file_path)
+                data = _dotenv(file_path, {**local, **merged})
 
             if data:
-                for key, value in data.items():
-                    key = str(key)
-                    text = _env_text(key, value)
-                    original = current[key][0] if key in current else os.environ.get(key)
-                    os.environ[key] = text
-                    current[key] = (original, text)
+                merged.update({str(k): _env_text(k, v) for k, v in data.items()})
                 log.info(
                     f"Successfully loaded environment variables from '{file_path}'"
                 )
@@ -117,3 +135,4 @@ def _apply_files(values, current):
             raise RuntimeError(
                 f"An unexpected error occurred while loading '{file_path}': {e}"
             ) from e
+    return merged
