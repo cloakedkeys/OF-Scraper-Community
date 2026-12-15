@@ -134,6 +134,8 @@ def _process_queued_rows():
                 app.app.update_cell_state(key, "[added]", "bold light_goldenrod2")
             continue
         log.info(f"Processing download batch for user: {username}")
+        # A completed row can be sent again while its batch is retrying other rows.
+        sends = {key: row.get("_send_id") for key, row in data["rows"]}
         try:
             # Pass the user's entire batch to the processing function
             process_user_batch(
@@ -152,7 +154,10 @@ def _process_queued_rows():
 
         except Exception as e:
             for key, row in data["rows"]:
-                if row.get("download_cart") == "[downloading]":
+                if (
+                    row.get("download_cart") == "[downloading]"
+                    and row.get("_send_id") == sends[key]
+                ):
                     app.app.update_cell_state(key, "[failed]", "bold red")
             log.warning(
                 f"An error occurred while processing the batch for {username}."
