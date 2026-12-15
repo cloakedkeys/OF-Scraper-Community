@@ -52,42 +52,6 @@ def test_ffmpeg_prompt_offers_the_configured_path_not_the_runtime_fallback(monke
     assert asked["ffmpeg"]["default"] == ""
 
 
-@pytest.mark.parametrize("desc", [True, False])
-def test_sort_prompt_offers_the_current_sort_and_direction(monkeypatch, desc):
-    asked = {}
-    monkeypatch.setattr(model_prompts.promptClasses, "batchConverter", _answer_with_defaults(asked))
-    args = SimpleNamespace(sort="expired", desc=desc)
-
-    result = model_prompts.modify_sort_prompt(args)
-
-    assert asked["type"]["default"] == "expired"
-    assert asked["order"]["default"] is (not desc)
-    # pressing enter keeps both
-    assert (result.sort, result.desc) == ("expired", desc)
-
-
-@pytest.mark.parametrize("current", [{"a": 1, "b": 2}, {"config": {"a": 1, "b": 2}}])
-def test_update_config_full_merges_into_the_config_it_is_given(monkeypatch, current):
-    written = []
-    monkeypatch.setattr(config_.config_file, "write_config", written.append)
-    # read at startup; config.json has changed since
-    monkeypatch.setattr(config_, "config", {"stale": True})
-
-    result = config_.update_config_full(current, {"config": {"b": 3}})
-
-    assert result == {"a": 1, "b": 3}
-    assert written == [{"a": 1, "b": 3}]
-    assert config_.config == {"a": 1, "b": 3}
-
-
-def test_update_config_full_before_any_read(monkeypatch):
-    monkeypatch.setattr(config_.config_file, "write_config", lambda c: None)
-    monkeypatch.setattr(config_, "config", None)
-
-    assert config_.update_config_full({"a": 1}, {"a": 2}) == {"a": 2}
-    assert config_.config == {"a": 2}
-
-
 @pytest.mark.parametrize(
     "key,old,answer",
     [
@@ -226,3 +190,39 @@ def test_a_saved_off_hash_mode_in_any_case_turns_hashing_off(monkeypatch, hash_c
     config_file.write_config(current)
     settings.update_settings()
     assert settings.get_settings().hash is None
+
+
+@pytest.mark.parametrize("desc", [True, False])
+def test_sort_prompt_offers_the_current_sort_and_direction(monkeypatch, desc):
+    asked = {}
+    monkeypatch.setattr(model_prompts.promptClasses, "batchConverter", _answer_with_defaults(asked))
+    args = SimpleNamespace(sort="expired", desc=desc)
+
+    result = model_prompts.modify_sort_prompt(args)
+
+    assert asked["type"]["default"] == "expired"
+    assert asked["order"]["default"] is (not desc)
+    # pressing enter keeps both
+    assert (result.sort, result.desc) == ("expired", desc)
+
+
+@pytest.mark.parametrize("current", [{"a": 1, "b": 2}, {"config": {"a": 1, "b": 2}}])
+def test_update_config_full_merges_into_the_config_it_is_given(monkeypatch, current):
+    written = []
+    monkeypatch.setattr(config_.config_file, "write_config", written.append)
+    # read at startup; config.json has changed since
+    monkeypatch.setattr(config_, "config", {"stale": True})
+
+    result = config_.update_config_full(current, {"config": {"b": 3}})
+
+    assert result == {"a": 1, "b": 3}
+    assert written == [{"a": 1, "b": 3}]
+    assert config_.config == {"a": 1, "b": 3}
+
+
+def test_update_config_full_before_any_read(monkeypatch):
+    monkeypatch.setattr(config_.config_file, "write_config", lambda c: None)
+    monkeypatch.setattr(config_, "config", None)
+
+    assert config_.update_config_full({"a": 1}, {"a": 2}) == {"a": 2}
+    assert config_.config == {"a": 2}
