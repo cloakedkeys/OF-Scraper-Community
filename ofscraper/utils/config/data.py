@@ -731,6 +731,11 @@ def get_max_post_count(config=None):
         return of_env.getattr("MAX_COUNT_DEFAULT")
 
 
+def hash_is_off(value):
+    """True for the saved "off" hash mode, in any case and spacing."""
+    return isinstance(value, str) and value.strip().lower() == "off"
+
+
 @wrapper.config_reader
 def get_hash(config=None):
     # Keep the saved null distinct from an explicit "off". Only the run

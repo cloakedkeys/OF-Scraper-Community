@@ -199,3 +199,30 @@ def test_missing_hash_option_uses_environment_without_saving_it(hash_config):
     assert hash_util.removes_duplicates()
     normalized = config_prompts.schema.get_current_config_schema(hash_config.open_config())
     assert normalized["advanced_options"]["remove_hash_match"] is None
+
+
+def test_cdm_menu_can_clear_a_saved_client_id(monkeypatch, tmp_path):
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+    saved = config_file.open_config()
+    saved["cdm_options"]["client-id"] = "old_client_id.bin"
+    config_file.write_config(saved)
+    monkeypatch.setattr(
+        config_prompts.promptClasses,
+        "batchConverter",
+        lambda *a, **kw: {"key-mode-default": "manual", "client-id": "", "private-key": ""},
+    )
+    config_file.write_config(config_prompts.cdm_config())
+    assert not config_file.open_config()["cdm_options"]["client-id"]
+
+
+@pytest.mark.parametrize("saved", ["OFF", " off "])
+def test_a_saved_off_hash_mode_in_any_case_turns_hashing_off(monkeypatch, hash_config, saved):
+    config_file = hash_config
+    current = config_file.open_config()
+    current["advanced_options"]["remove_hash_match"] = saved
+    config_file.write_config(current)
+    settings.update_settings()
+    assert settings.get_settings().hash is None

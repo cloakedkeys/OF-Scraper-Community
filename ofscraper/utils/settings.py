@@ -248,7 +248,7 @@ def merged_settings():
     hash_mode = config_data.get_hash()
     if hash_mode is None:
         hash_mode = of_env.getattr("HASHED_DEFAULT")
-    merged.hash = None if hash_mode == "off" else hash_mode
+    merged.hash = None if config_data.hash_is_off(hash_mode) else hash_mode
     merged.post_script = args.post_script or config_data.get_post_script()
     merged.alert_script = getattr(args, "alert_script", None) or config_data.get_alert_script()
     merged.after_action_script = (
