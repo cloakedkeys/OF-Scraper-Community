@@ -8,7 +8,6 @@ import pytest
 
 import ofscraper.data.api.subscriptions.subscriptions as subscriptions
 
-
 WORKERS = [
     (subscriptions.scrape_subscriptions_active, "subscriptionsActiveEP"),
     (subscriptions.scrape_subscriptions_disabled, "subscriptionsExpiredEP"),
@@ -250,3 +249,40 @@ def test_active_accepts_positional_strict():
     with pytest.raises(asyncio.TimeoutError):
         asyncio.run(run())
 
+
+
+@pytest.mark.parametrize("next_offset", [None, 0, -1, 5])
+def test_list_members_need_an_advancing_offset(monkeypatch, next_offset):
+    from unittest.mock import Mock
+
+    from ofscraper.data.api.subscriptions import lists
+
+    monkeypatch.setattr(lists.progress_updater, "userlist", Mock())
+    server = SubscriptionServer(1, 1)
+    first = {"list": [], "hasMore": True}
+    if next_offset is not None:
+        first["nextOffset"] = next_offset
+
+    @asynccontextmanager
+    async def pages(url):
+        server.offsets.append(int(parse_qs(urlsplit(url).query)["offset"][0]))
+
+        async def read():
+            if len(server.offsets) == 1:
+                return first
+            return {"list": [{"id": 1}], "hasMore": False}
+
+        yield SimpleNamespace(status=200, json_=read)
+
+    server.requests_async = pages
+
+    def members(client):
+        return lists.scrape_list_members(client, {"id": 1, "name": "test"}, strict=True)
+
+    if next_offset == 5:
+        assert collect(members, server) == [1]
+        assert server.offsets == [0, 5]
+    else:
+        with pytest.raises(RuntimeError, match="offset"):
+            collect(members, server)
+        assert server.offsets == [0]
