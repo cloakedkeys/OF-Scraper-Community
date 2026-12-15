@@ -1032,14 +1032,16 @@ class InputApp(App):
             key = ptable.coordinate_to_cell_key(ptable.cursor_coordinate).row_key.value
         except Exception:
             return
+        # an invalid filter keeps the post table, and the boxes as they were
         post_id = self.query_one("#post_id_input", Input)
-        previous = post_id.value
+        username = self.query_one("#username")
+        previous = post_id.value, username.value
         prow = next((r for r in self.post_data if str(r["index"]) == str(key)), None)
         if not prow:
             return
         self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         if not self.filter_table():
-            post_id.value = previous
+            post_id.value, username.value = previous
             return
         self.query_one(ContentSwitcher).current = "media_table_page"
         self.set_active_tab("table")
