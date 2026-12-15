@@ -153,7 +153,7 @@ def test_failed_upgrade_of_a_new_database_keeps_the_original_error(
     assert not (tmp_path / "backup").exists()
 
 
-def test_failed_upgrade_of_an_older_database_restores_the_backup(
+def test_failed_upgrade_of_an_older_database_rolls_back_and_keeps_the_backup(
     tmp_path, failing_upgrade
 ):
     db = tmp_path / "user_data.db"

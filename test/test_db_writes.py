@@ -329,6 +329,51 @@ def test_upgrade_keeps_write_lock_through_schema_flag(tmp_path, monkeypatch, whe
     assert "media_bool_changes" in others.get_schema_changes(db_path=db)
 
 
+def test_an_inner_rollback_fails_the_whole_upgrade(tmp_path):
+    import ofscraper.db.operations_.wrapper as wrapper
+
+    db = tmp_path / "user_data.db"
+    asyncio.run(new_database(db))
+
+    @wrapper.operation_wrapper_async
+    def add_then_undo(conn=None, **kwargs):
+        with contextlib.closing(conn.cursor()) as cur:
+            cur.execute("INSERT INTO medias(media_id, post_id, model_id) VALUES (1, 10, 11)")
+        # a step that catches its own error and rolls back
+        conn.rollback()
+
+    @wrapper.operation_wrapper_async
+    def add(conn=None, **kwargs):
+        conn.execute("INSERT INTO medias(media_id, post_id, model_id) VALUES (2, 20, 11)")
+
+    async def steps():
+        await add_then_undo(db_path=db)
+        await add(db_path=db)
+
+    with pytest.raises(RuntimeError, match="rolled back"):
+        asyncio.run(wrapper.atomic_upgrade(steps, None, None, db))
+    # nothing after the rollback was committed on its own
+    assert rows(db, "medias", ["media_id"]) == []
+
+
+def test_waiting_on_the_database_worker_inside_an_upgrade_fails_fast(tmp_path):
+    import ofscraper.db.operations_.wrapper as wrapper
+
+    db = tmp_path / "user_data.db"
+    asyncio.run(new_database(db))
+
+    async def steps():
+        # work sent straight to the one database thread, which is busy
+        # running this upgrade: it would wait forever
+        await asyncio.get_running_loop().run_in_executor(wrapper._DB_POOL, lambda: None)
+
+    async def bounded():
+        await asyncio.wait_for(wrapper.atomic_upgrade(steps, None, None, db), 10)
+
+    with pytest.raises(RuntimeError, match="database worker"):
+        asyncio.run(bounded())
+
+
 def test_model_id_rebuild_keeps_every_row_and_column(tmp_path):
     db = tmp_path / "user_data.db"
 

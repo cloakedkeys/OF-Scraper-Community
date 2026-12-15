@@ -2,6 +2,7 @@ import asyncio
 import logging
 import pathlib
 import sqlite3
+import threading
 import urllib.parse
 from collections import abc
 from concurrent.futures import ThreadPoolExecutor
@@ -14,8 +15,20 @@ import ofscraper.utils.of_env.of_env as of_env
 
 log = logging.getLogger("shared")
 
+class _DatabasePool(ThreadPoolExecutor):
+    """One worker, so work it sends to itself waits forever: refuse that."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        if threading.current_thread() in self._threads:
+            raise RuntimeError(
+                "Work sent to the database worker from the database worker "
+                "would wait forever"
+            )
+        return super().submit(fn, *args, **kwargs)
+
+
 # Shared pool with 1 worker to serialize DB writes and prevent "database is locked" errors
-_DB_POOL = ThreadPoolExecutor(max_workers=1)
+_DB_POOL = _DatabasePool(max_workers=1)
 
 
 class DatabaseMissing(FileNotFoundError):
@@ -361,15 +374,25 @@ class _Upgrade:
     def __init__(self, conn, path):
         self.conn = conn
         self.path = path
+        self.rolled_back = False
 
-    @property
-    def in_transaction(self):
-        return self.conn.in_transaction
+    def _check(self):
+        if self.rolled_back:
+            raise RuntimeError("The upgrade was rolled back by one of its steps")
+
+    def __getattr__(self, name):
+        # execute, executemany and the rest act on the shared transaction
+        self._check()
+        return getattr(self.conn, name)
 
     def cursor(self):
+        self._check()
         return self.conn.cursor()
 
     def rollback(self):
+        # Undoes every step so far, so the later ones can't go on as if
+        # they were still part of it.
+        self.rolled_back = True
         self.conn.rollback()
 
     def commit(self):
@@ -440,10 +463,12 @@ def operation_wrapper(func: abc.Callable):
 def _upgrade_on_worker(steps, conn=None, **kwargs):
     # Already on the database worker. Nested operations run here too, so
     # another queued writer cannot get between the read and the table swap.
-    token = _upgrade.set(_Upgrade(conn, _database_path(kwargs, False)))
+    upgrade = _Upgrade(conn, _database_path(kwargs, False))
+    token = _upgrade.set(upgrade)
     try:
         with conn:
             asyncio.run(steps())
+            upgrade._check()
     finally:
         _upgrade.reset(token)
 
