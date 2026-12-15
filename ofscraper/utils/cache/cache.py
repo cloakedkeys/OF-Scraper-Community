@@ -11,6 +11,16 @@ lock = threading.Lock()
 _cache_settings = None
 
 
+def invalidate():
+    """Release the current directory before a profile moves."""
+    global cache, _cache_settings
+    with lock:
+        if cache is not None:
+            cache.close()
+            cache = None
+        _cache_settings = None
+
+
 def _current_cache():
     """Recheck the profile and disk on settings changes, under lock."""
     global cache, _cache_settings
