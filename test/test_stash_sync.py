@@ -305,6 +305,17 @@ def test_missing_directory_stops_scan_before_any_mutation(library):
     assert not stash.mutations
 
 
+def test_a_downloaded_audio_without_a_folder_does_not_stop_the_scan(library, monkeypatch):
+    db, _ = library
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE medias SET directory = NULL WHERE media_type = 'Audios'")
+    scanned = []
+    monkeypatch.setattr(stash_sync, "scan", lambda client, folders: scanned.extend(folders))
+    result = sync([db], FakeStash(), apply=True, do_scan=True)
+    # audio has no Stash item: it is counted, not scanned
+    assert scanned and result["totals"]["unsupported_type"] == 1
+
+
 @pytest.mark.parametrize("mapping", [("", "/data"), ("/source", " ")])
 def test_empty_map_stops_before_scan(library, mapping):
     db, _ = library
