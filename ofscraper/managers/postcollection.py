@@ -276,10 +276,10 @@ class PostCollection:
 
     def find_media_item(self, id, post_id=None):
         if post_id is not None:
-            post = self._posts_map.get(post_id)
-            if post is None:
-                return None
-            return next((media for media in post.all_media if media.id == id), None)
+            return next(
+                (media for media in self.find_all_media_with_id(id) if media.post_id == post_id),
+                None,
+            )
         found = self.find_all_media_with_id(id)
         if len(found) > 0:
             return found[0]

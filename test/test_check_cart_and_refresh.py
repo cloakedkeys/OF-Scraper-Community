@@ -90,12 +90,14 @@ def test_cart_sends_all_files_and_updates_each_row_before_batch_returns(monkeypa
     batch.cdm.assert_called_once()
 
 
-def test_cart_keeps_selected_post_for_shared_media(monkeypatch):
+@pytest.mark.parametrize("typed_keys", [False, True])
+def test_cart_keeps_selected_post_for_shared_media(monkeypatch, typed_keys):
     from ofscraper.managers.postcollection import PostCollection
 
     collection = PostCollection()
     for pid in (101, 202):
-        collection._posts_map[pid] = SimpleNamespace(
+        key = ("post", pid) if typed_keys else pid
+        collection._posts_map[key] = SimpleNamespace(
             all_media=[SimpleNamespace(id=5, post_id=pid, post=SimpleNamespace(id=pid))]
         )
     monkeypatch.setitem(check.check_user_dict, "1", {"collection": collection})
