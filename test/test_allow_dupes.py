@@ -516,6 +516,41 @@ def test_on_metadata_reads_this_posts_record(env, monkeypatch, mode, downloaded)
     assert rows(env) == [(7, 1, 1, "caption.jpg"), (7, 2, downloaded, "caption_7.jpg")]
 
 
+def test_update_does_not_claim_another_posts_template_file(env, monkeypatch):
+    items = first_post_saved(env)
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    for _ in range(2):
+        asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+            None, items[1], USERNAME, MODEL_ID, FakePlaceholder(env.out / "caption.jpg"),
+        ))
+        assert rows(env)[1][2] == 0
+
+
+@pytest.mark.parametrize("directory", [True, False])
+def test_update_needs_a_regular_file_at_the_full_path(env, monkeypatch, directory):
+    items = first_post_saved(env)
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    monkeypatch.chdir(env.out)
+    planned = env.out / "new" / "new.jpg"
+    planned.parent.mkdir()
+    (env.out / "caption.jpg").rename(planned.parent / "old.jpg")
+    # A matching basename elsewhere must not validate the recorded directory.
+    elsewhere = env.out / "other"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    (elsewhere / "caption.jpg").write_bytes(b"unrelated")
+    if directory:
+        planned.mkdir()
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[0], USERNAME, MODEL_ID, FakePlaceholder(planned),
+    ))
+    assert rows(env)[0][2] == 0
+
+
 def test_on_the_silent_recheck_finds_this_posts_file(env):
     items = first_post_saved(env)
 
