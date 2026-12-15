@@ -151,7 +151,9 @@ def test_sync_posts_works_out_each_post_from_its_media():
         _media(6, post_id=5, unlocked=False),
     ]
     posts = [_post(n, n) for n in range(1, 6)] + [_post(6, 6, unlocked=False)]
+    posts[2]["new_media"] = 1
     _cart(media, posts).sync_posts()
+    assert posts[2]["new_media"] == 0
     assert [p["download_cart"] for p in posts] == [
         "[added (1/2)]",
         "[downloading]",
@@ -353,6 +355,27 @@ def test_post_min_new_media_filter():
     rows = [{"new_media": 0}, {"new_media": 3}]
     nodes = {"#post_min_new_media_input": SimpleNamespace(value="1")}
     assert filters.filter_post_rows(rows, _query(nodes)) == [rows[1]]
+
+
+def test_post_minimum_strips_whitespace_and_rejects_non_decimal():
+    minimum = SimpleNamespace(value=" 2 ")
+    query = _query({"#post_min_new_media_input": minimum})
+    rows = [{"new_media": 1}, {"new_media": 2}]
+    assert filters.filter_post_rows(rows, query) == [rows[1]]
+    minimum.value = "  "
+    assert filters.filter_post_rows(rows, query) == rows
+    minimum.value = "1.5"
+    with pytest.raises(filters.InvalidFilter, match="whole number"):
+        filters.filter_post_rows([], query)
+
+
+def test_post_id_error_uses_the_field_name_once():
+    def compare(value):
+        raise ValueError("invalid")
+
+    query = _query({"#post_post_id": SimpleNamespace(compare=compare)})
+    with pytest.raises(filters.InvalidFilter, match="Check the post id filter"):
+        filters.filter_post_rows([{"post_id": 1}], query)
 
 
 def test_media_info_counts_and_flags_an_empty_filter():

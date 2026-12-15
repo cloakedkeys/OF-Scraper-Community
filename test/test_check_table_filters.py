@@ -436,6 +436,33 @@ def test_each_box_names_its_unit(table_env):
     _drive_lenunits(steps)
 
 
+def test_post_cart_reflects_worker_completion(table_env):
+    row = _row(1, download_cart="[downloading]")
+    item = SimpleNamespace(id=row["media_id"], mediatype="videos", numeric_duration=90, canview=True)
+    source = SimpleNamespace(
+        id=row["post_id"], price=0, all_media=[item], responsetype="timeline",
+        formatted_date="2024-01-01", db_sanitized_text="",
+    )
+    shared = SimpleNamespace(**{**vars(source), "id": 202})
+    post, twin = post_metrics.build_post_centric_rows([source, shared], row["username"], 1)
+    (other,) = post_metrics.build_post_centric_rows([source], "other_creator", 2, start_index=3)
+
+    async def steps(app, pilot):
+        app.query_one(table_app.ContentSwitcher).current = "post_table_page"
+        app.query_one("#post_min_new_media_input").value = "1"
+        app.filter_post_table()
+        assert len(app._filtered_post_rows) == 3
+        assert post["shared_bundles"] == twin["shared_bundles"] == 1
+        app.update_cell_state("1", "[downloaded]")
+        await pilot.pause()
+        assert app._filtered_post_rows == [other]
+        assert twin["new_media"] == twin["shared_bundles"] == 0
+        assert post["new_videos"] == post["_sort_new_video_length"] == 0
+        assert (post["download_cart"], post["new_media"]) == ("[downloaded]", 0)
+
+    _drive([row], steps, post_rows=[post, twin, other])
+
+
 def test_rows_are_labelled(table_env):
     async def steps(app, pilot, field):
         for container, text in [("#minContainer", "Min length"), ("#maxContainer", "Max length")]:
@@ -501,6 +528,183 @@ def test_a_two_part_length_fills_hours_and_minutes(table_env):
 # ----------------------------------------------------------------------
 
 
+def test_inspect_stays_on_posts_when_media_filter_is_invalid(table_env):
+    rows = [_row(1, username="first"), _row(2, username="second")]
+
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        post_id = app.query_one("#post_id_input")
+        username = app.query_one("#username")
+        post_id.value = "123"
+        username.value = "fir"
+        bound = app.query_one("#minDate")
+        bound.value = "2025-1"
+        assert await pilot.click("#post_tab")
+        await pilot.press("f")
+        assert app._active_page() == "post_table_page"
+        assert "post date" in notices[-1]
+        assert (post_id.value, username.value) == ("123", "fir")
+        assert not app.cart.cart_rows()
+
+        bound.value = ""
+        await pilot.press("f")
+        assert app._active_page() == "media_table_page"
+        assert app.query_one("#post_id_input").value == str(rows[0]["post_id"])
+        assert app.table.row_count == 1
+        app.action_select_all_filtered()
+        assert app.cart.cart_rows() == [rows[0]]
+
+    _drive(rows, steps, post_rows=[dict(row, new_media=1) for row in rows])
+
+
+def test_an_impossible_date_gets_a_plain_message(table_env):
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        app.query_one("#minDate").value = "2025.13.45"
+        assert not app.filter_table()
+        assert "YYYY-MM-DD" in notices[-1]
+        assert "month must be" not in notices[-1]
+
+    _drive([_row(1)], steps)
+
+
+@pytest.mark.parametrize("button,sidebar_id,bound", [
+    ("#filter", "#options_sidebar", "#minDate"),
+    ("#post_filter", "#post_options_sidebar", "#post_post_date_minDate"),
+])
+def test_a_failed_filter_keeps_its_sidebar_open(table_env, button, sidebar_id, bound):
+    async def steps(app, pilot):
+        app.notify = lambda *a, **k: None
+        if button == "#post_filter":
+            assert await pilot.click("#post_tab")
+        sidebar = app.query_one(sidebar_id)
+        sidebar.toggle_hidden()
+        assert not sidebar.has_class("-hidden")
+        app.query_one(bound).value = "2025-1"
+        app.on_button_pressed(SimpleNamespace(button=app.query_one(button)))
+        await pilot.pause()
+        # the broken bound stays in view
+        assert not sidebar.has_class("-hidden")
+
+    _drive([_row(1)], steps, post_rows=[_row(1, new_media=1)])
+
+
+def test_a_new_media_sort_reorders_under_the_table_lock(table_env, monkeypatch):
+    import ofscraper.classes.table.app as table_app
+
+    async def steps(app, pilot):
+        held = []
+        real = table_app.filters.in_table_order
+
+        def order(*args):
+            held.append(table_app.mutex.locked())
+            return real(*args)
+
+        monkeypatch.setattr(table_app.filters, "in_table_order", order)
+        app.update_table_sort("number")
+        assert held == [True]
+
+    _drive([_row(1), _row(2)], steps)
+
+
+def test_filtering_media_does_not_leave_posts(table_env):
+    async def steps(app, pilot):
+        assert await pilot.click("#post_tab")
+        assert app.filter_table()
+        assert app._active_page() == "post_table_page"
+
+    _drive([_row(1)], steps)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_inspect_validates_bounds_even_if_no_media_match(table_env, empty):
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        app.query_one("#downloaded").select_true()
+        app.query_one("#minDate").value = "2025-1"
+        assert await pilot.click("#post_tab")
+        await pilot.press("f")
+        assert app._active_page() == "post_table_page"
+        assert "YYYY-MM-DD" in notices[-1]
+        assert app.table.row_count == len(rows)
+        app.query_one("#minDate").value = ""
+        app.query_one("#price_min").value = "1"
+        app.query_one("#price_max").value = "-"
+        assert not app.filter_table()
+        assert "price" in notices[-1]
+        assert app.table.row_count == len(rows)
+
+    rows = [] if empty else [_row(1)]
+    _drive(rows, steps, post_rows=[_row(1, new_media=1)])
+
+
+def test_invalid_post_filters_preserve_page_and_explain_bounds(table_env):
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        assert await pilot.click("#post_tab")
+        app.query_one("#post_per_page_input").value = "1"
+        app.pagers["post"].page = 2
+        app.set_post_page()
+        app.query_one("#post_post_date_minDate").value = "2025-01-02"
+        app.query_one("#post_post_date_maxDate").value = "2025-01-01"
+        app.filter_post_table()
+        assert app.pagers["post"].page == 2
+        assert app.post_table.ordered_rows[0].key.value == "2"
+        assert "post date" in notices[-1] and "post post" not in notices[-1]
+        assert "earliest date is after the latest date" in notices[-1]
+
+    _drive([], steps, post_rows=[_row(1), _row(2)])
+
+
+@pytest.mark.parametrize("posts", [False, True])
+def test_invalid_filter_sort_keeps_rows_and_headers(table_env, posts):
+    async def steps(app, pilot):
+        if posts:
+            assert await pilot.click("#post_tab")
+        table = app.post_table if posts else app.table
+        sort = app.post_sort if posts else app.media_sort
+        sort_by = app.update_post_table_sort if posts else app.update_table_sort
+        headers = [c.label.plain for c in table.ordered_columns]
+        bound = app.query_one("#post_post_date_minDate" if posts else "#minDate")
+        bound.value = "2025-1"
+        sort_by("username")
+        assert [c.label.plain for c in table.ordered_columns] == headers
+        assert [r.key.value for r in table.ordered_rows] == ["1", "2", "3"]
+        assert sort.key == "number"
+
+        bound.value = ""
+        app.query_one("#post_username" if posts else "#username").value = "s"
+        sort_by("username")
+        assert sort.key == "username"
+        assert [r.key.value for r in table.ordered_rows] == ["2", "1"]
+
+    rows = [_row(1, username="second"), _row(2, username="first"), _row(3, username="third")]
+    _drive(rows, steps, post_rows=[dict(row) for row in rows])
+
+
+def test_invalid_date_keeps_previous_results(table_env):
+    async def steps(app, pilot):
+        bound = app.query_one("#minDate")
+        bound.value = "2025-01-01"
+        app.filter_table()
+        assert not app._filtered_rows
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        bound.value = "invalid"
+        app.filter_table()
+        assert notices and not app._filtered_rows
+        bound.value = ""
+        app.query_one("#price").compare = lambda value: int("invalid")
+        app.filter_table()
+        assert "price" in notices[-1] and not app._filtered_rows
+
+    _drive([_row(1)], steps)
+
+
 def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
     media_rows = [
         _row(1, post_date="2024-05-01 12:00:00"),
@@ -517,6 +721,142 @@ def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
             box.value = ""
 
     _drive(media_rows, steps, post_rows=[], size=(250, 60))
+
+
+def test_worker_console_dispatch_checks_attachment_and_shutdown(table_env, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from textual.widgets import RichLog
+
+    async def steps(app, pilot):
+        console = app.query_one("#console_page_log")
+        calls = []
+        ui = threading.get_ident()
+
+        def record(widget, message):
+            calls.append((threading.get_ident(), message))
+            return widget
+
+        monkeypatch.setattr(RichLog, "write", record)
+        # The production thread isn't given Textual's active_app context.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            assert await asyncio.wrap_future(worker.submit(console.write, "first")) is console
+            await pilot.pause()
+            assert calls == [(ui, "first")]
+            pending = []
+            with monkeypatch.context() as patch:
+                patch.setattr(app, "call_later", lambda *args: pending.append(args))
+                await asyncio.wrap_future(worker.submit(console.write, "late"))
+            assert len(pending) == 1
+            await console.remove()
+            callback, *args = pending[0]
+            callback(*args)
+            assert calls == [(ui, "first")]
+
+    _drive([_row(1)], steps)
+
+
+def test_closing_loop_does_not_break_worker_results_or_console(table_env, monkeypatch):
+    from concurrent.futures import CancelledError, ThreadPoolExecutor
+
+    async def steps(app, pilot):
+        console = app.query_one("#console_page_log")
+
+        def closed(*args, **kwargs):
+            raise RuntimeError("Event loop is closed")
+
+        def cancelled(*args, **kwargs):
+            raise CancelledError()
+
+        with ThreadPoolExecutor(max_workers=1) as worker, monkeypatch.context() as patch:
+            patch.setattr(app, "call_later", closed)
+            await asyncio.wrap_future(worker.submit(app.update_cell_state, "1", "[downloaded]"))
+            assert app.table_data[0]["downloaded"]
+            assert await asyncio.wrap_future(worker.submit(console.write, "late")) is console
+            patch.setattr(app, "call_from_thread", cancelled)
+            await asyncio.wrap_future(worker.submit(app.update_cell_state, "2", "[failed]"))
+            assert app.table_data[1]["download_cart"] == "[failed]"
+
+    _drive([_row(1), _row(2)], steps)
+
+
+def test_worker_redraw_keeps_newer_cart_selection(table_env, monkeypatch):
+    import threading
+
+    async def steps(app, pilot):
+        # Retry before the event loop processes the worker's queued redraw.
+        pending = []
+        changes = []
+        set_state = app.cart.set_state
+
+        def record(*args):
+            changes.append(threading.get_ident())
+            return set_state(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(app, "call_later", lambda *args: pending.append(args))
+            patch.setattr(app.cart, "set_state", record)
+            worker = threading.Thread(target=app.update_cell_state, args=("1", "[failed]", "bold red"))
+            worker.start()
+            await asyncio.to_thread(worker.join, 5)
+        assert not worker.is_alive()
+        assert changes == [threading.get_ident()]
+        assert app.table_data[0]["download_cart"] == "[failed]"
+        app.action_select_current_page()
+        assert len(pending) == 1
+        callback, *args = pending[0]
+        callback(*args)
+        await pilot.pause()
+        assert app.cart.cart_rows() == app.table_data
+        assert app.table.get_cell("1", "download_cart").plain == "[added]"
+
+    _drive([_row(1, download_cart="[downloading]")], steps)
+
+
+def test_worker_redraws_on_app_thread(table_env, monkeypatch):
+    import threading
+
+    async def steps(app, pilot):
+        calls = []
+        monkeypatch.setattr(app, "update_cart_info", lambda: calls.append(threading.get_ident()))
+        await asyncio.to_thread(app.update_cell_state, "1", "[downloaded]")
+        await pilot.pause()
+        assert calls and set(calls) == {threading.get_ident()}
+        assert app.table_data[0]["downloaded"]
+
+    _drive([_row(1)], steps)
+
+
+def test_workers_never_call_textual_from_their_own_thread(table_env, monkeypatch):
+    import threading
+
+    async def steps(app, pilot):
+        # call_later isn't thread-safe: it must run on the app's thread
+        threads = []
+        real = app.call_later
+
+        def record(*args, **kwargs):
+            threads.append(threading.get_ident())
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(app, "call_later", record)
+        console = app.query_one("#console_page_log")
+        await asyncio.to_thread(app.update_cell_state, "1", "[downloaded]", "bold green")
+        await asyncio.to_thread(console.write, "from a worker")
+        await pilot.pause()
+        assert threads and set(threads) == {threading.get_ident()}
+
+    _drive([_row(1)], steps)
+
+
+def test_a_redraw_without_a_style_keeps_the_row_colors(table_env):
+    async def steps(app, pilot):
+        app.update_cell_state("1", "[downloaded]")
+        await pilot.pause()
+        assert str(app.table.get_cell("1", "download_cart").style) != "white"
+
+    _drive([_row(1)], steps)
 
 
 def test_a_readable_date_bound_still_filters(table_env):
@@ -547,6 +887,23 @@ def test_post_date_filter_excludes_undated_posts_only_with_a_bound(table_env):
         assert [row["index"] for row in app._filtered_post_rows] == [1]
 
     _drive([], steps, post_rows=post_rows, size=(250, 60))
+
+
+def test_date_bounds_parsed_once_per_filter(table_env, monkeypatch):
+    from unittest.mock import Mock
+
+    async def steps(app, pilot):
+        field = app.query_one("#post_date")
+        app.query_one("#minDate").value = "2023-01-01"
+        parse = Mock(wraps=field._parse_day)
+        monkeypatch.setattr(field, "_parse_day", parse)
+        app.filter_table()
+        assert sum(c.args == ("2023-01-01",) for c in parse.call_args_list) == 1
+        app.query_one("#minDate").value = "2025-01-01"
+        app.filter_table()
+        assert not app._filtered_rows
+
+    _drive([_row(i) for i in range(5)], steps)
 
 
 @pytest.mark.parametrize(
@@ -636,3 +993,11 @@ def test_fractional_length_cell_filter_keeps_its_source_row():
             assert [r["index"] for r in app._filtered_rows] == [idx + 1]
 
     _drive([rows[0]], steps)
+
+
+def test_a_new_date_field_starts_with_no_cached_bounds():
+    from ofscraper.classes.table.fields.datefield import DateField
+
+    field = DateField("post_date")
+    # set before it is mounted, so nothing reads a missing attribute
+    assert (field._date_inputs, field._last_bounds, field._days) == ((), None, (None, None))
