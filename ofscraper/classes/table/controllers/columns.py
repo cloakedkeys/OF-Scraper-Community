@@ -85,15 +85,21 @@ class ColumnPrefs:
         """Show the extra media columns, or hide them if they're showing."""
         self.show_extra = not self.show_extra
         try:
+            saved = cache.get(MEDIA_COLS_CACHE_KEY)
+            if isinstance(saved, (list, tuple, set)):
+                cache.set(MEDIA_COLS_CACHE_KEY, self._with_extras(saved))
             cache.set(EXTRA_COLUMNS_CACHE_KEY, self.show_extra)
         except Exception:
             pass
-        current = set(self.media)
+        self.media = self._with_extras(self.media)
+
+    def _with_extras(self, columns):
+        current = set(columns)
         if self.show_extra:
             current |= EXTRA_COLUMNS
         else:
             current -= EXTRA_COLUMNS
-        self.media = normalize(current, list(get_col_names(show_extra=True)))
+        return normalize(current, list(get_col_names(show_extra=True)))
 
     def reset(self) -> None:
         """Forget the saved default and show the default columns."""
