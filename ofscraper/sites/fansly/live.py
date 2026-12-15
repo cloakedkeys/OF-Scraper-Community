@@ -126,7 +126,7 @@ from ofscraper.utils.live.runtime import (
 from ofscraper.utils.live.runtime import (
     watch_enabled as watch_enabled,
 )
-from ofscraper.utils.username_match import matches_account, username_keys
+from ofscraper.utils.username_match import matches_account, model_keys, username_keys
 
 log = logging.getLogger("shared")
 
@@ -624,14 +624,6 @@ def start_watch_thread(runner=None) -> LiveThread:
 _FOLLOWING = "followed creators"
 
 
-def _model_keys(model):
-    return {
-        model.name.lower(),
-        str(model.id),
-        *(str(alias).lower() for alias in model.model.get("looked_up_as") or ()),
-    }
-
-
 def _filter_models(models):
     import ofscraper.managers.manager as manager
     from ofscraper.managers.model import ModelManager
@@ -739,7 +731,7 @@ class _LiveTargets:
         keys = [str(name).lower() for name in unresolved]
         self.tried.update(keys)
         models = await self._models(unresolved)
-        returned = {key for model in models for key in _model_keys(model)}
+        returned = {key for model in models for key in model_keys(model)}
         if self.opts["has_filters"] and models:
             models = _filter_models(models)
         by_key = {}
@@ -748,7 +740,7 @@ class _LiveTargets:
             aliases = model.model.get("looked_up_as")
             if aliases:
                 target["looked_up_as"] = list(aliases)
-            for key in _model_keys(model):
+            for key in model_keys(model):
                 by_key.setdefault(key, []).append(target)
         for key in keys:
             if key in returned:
@@ -837,8 +829,9 @@ class _LiveTargets:
         monitored = []
         try:
             monitored = await self._resolve(missing, skip)
-            targets = await self._resolve(
-                missing, skip, unfollowed_only=self.opts["username_search"] != "individual"
+            # individual mode checks every named creator, followed or not
+            targets = monitored if self.opts["username_search"] == "individual" else (
+                await self._resolve(missing, skip, unfollowed_only=True)
             )
             extra = await self._streams_for_targets(targets)
             seen_ids = {str(s["accountId"]) for s in selected}
