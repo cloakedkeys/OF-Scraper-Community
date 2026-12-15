@@ -27,14 +27,14 @@ def _env_text(key, value):
     return str(value)
 
 
-def _dotenv(path, earlier):
+def _dotenv(path, earlier, base):
     """A .env file's values, with ${VAR} filled in as load_dotenv would after
     the earlier files were applied: from the file, then those, then the
-    environment."""
+    environment as it is without the last load's values (base)."""
     values = {}
     for key, value in dotenv_values(dotenv_path=path, interpolate=False).items():
         if value is not None:
-            env = {**os.environ, **earlier, **values}
+            env = {**base, **earlier, **values}
             value = "".join(atom.resolve(env) for atom in parse_variables(value))
         values[key] = value
     return values
@@ -53,19 +53,28 @@ def load_env_files(values: list[str] | None):
     something else changed it since.
     """
     global _overrides
-    local = find_dotenv()
-    merged = {
-        key: value
-        for key, value in (_dotenv(local, {}) if local else {}).items()
-        # a bare KEY line in the local .env sets nothing, as load_dotenv does
-        if value is not None
-    }
-    merged.update(_read_files(values or [], merged))
-
     # still as the last load left them: those are this loader's to change
     previous = {
         key: pair for key, pair in _overrides.items() if os.environ.get(key) == pair[1]
     }
+    # ${VAR} is filled in from the environment without those values, so a
+    # removed file's value isn't used and loading the same files twice gives
+    # the same result. os.environ itself is left alone until every file is read.
+    base = dict(os.environ)
+    for key, (original, _applied) in previous.items():
+        if original is None:
+            base.pop(key, None)
+        else:
+            base[key] = original
+    local = find_dotenv()
+    merged = {
+        key: value
+        for key, value in (_dotenv(local, {}, base) if local else {}).items()
+        # a bare KEY line in the local .env sets nothing, as load_dotenv does
+        if value is not None
+    }
+    merged.update(_read_files(values or [], merged, base))
+
     current = {}
     for key, text in merged.items():
         original = previous[key][0] if key in previous else os.environ.get(key)
@@ -81,7 +90,7 @@ def load_env_files(values: list[str] | None):
     _overrides = current
 
 
-def _read_files(values, local):
+def _read_files(values, local, base):
     """{key: text} from the files, in order; nothing is applied."""
     merged = {}
     for value in values:
@@ -94,7 +103,7 @@ def _read_files(values, local):
         try:
             data = None
             if file_extension == ".env":
-                data = _dotenv(file_path, {**local, **merged})
+                data = _dotenv(file_path, {**local, **merged}, base)
             elif file_extension in (".yaml", ".yml"):
                 with open(file_path, "r", encoding="utf-8") as f:
                     data = yaml.safe_load(f)
@@ -111,7 +120,7 @@ def _read_files(values, local):
                         )
             else:
                 # Default to .env format if extension is unknown or missing
-                data = _dotenv(file_path, {**local, **merged})
+                data = _dotenv(file_path, {**local, **merged}, base)
 
             if data:
                 merged.update({str(k): _env_text(k, v) for k, v in data.items()})

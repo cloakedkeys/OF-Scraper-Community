@@ -221,3 +221,34 @@ def test_a_later_env_file_can_use_an_earlier_ones_values(clean_env):
     second.write_text("OFSC_TEST_LIST=${OFSC_TEST_STRING}/more\n")
     load_env_files([first, second])
     assert os.environ["OFSC_TEST_LIST"] == "base/more"
+
+
+def test_a_removed_files_value_isnt_used_to_fill_in_another(clean_env):
+    first = clean_env / "first.env"
+    second = clean_env / "second.env"
+    first.write_text("OFSC_TEST_STRING=from_first\n")
+    second.write_text("OFSC_TEST_LIST=${OFSC_TEST_STRING}/sub\n")
+    load_env_files([first, second])
+    assert os.environ["OFSC_TEST_LIST"] == "from_first/sub"
+
+    load_env_files([second])
+    assert "OFSC_TEST_STRING" not in os.environ
+    assert os.environ["OFSC_TEST_LIST"] == "/sub"
+
+
+def test_reloading_the_same_files_gives_the_same_values(clean_env, monkeypatch):
+    monkeypatch.setenv("OFSC_TEST_STRING", "original")
+    first = clean_env / "first.env"
+    second = clean_env / "second.env"
+    # a value that extends itself, and one that uses a later file's value
+    first.write_text(
+        "OFSC_TEST_STRING=${OFSC_TEST_STRING}:more\nOFSC_TEST_LIST=${OFSC_TEST_INT}\n"
+    )
+    second.write_text("OFSC_TEST_INT=7\n")
+    load_env_files([first, second])
+    expected = {key: os.environ.get(key) for key in KEYS}
+    assert expected["OFSC_TEST_STRING"] == "original:more"
+    assert expected["OFSC_TEST_LIST"] == ""
+
+    load_env_files([first, second])
+    assert {key: os.environ.get(key) for key in KEYS} == expected
