@@ -1400,3 +1400,60 @@ def test_a_save_root_inside_another_is_never_removed(tmp_path):
     removed = tool._remove_emptied([str(old)], str(inner), str(outer))
     assert removed == [str(old.parent), str(old.parent.parent)]
     assert inner.is_dir()
+
+
+@pytest.mark.parametrize("change", ["new_owner", "new_copy", "new_rows", "different_media"])
+def test_undo_does_not_touch_a_reused_path(tmp_path, change):
+    library = Library(tmp_path)
+    library.post(501)
+    original = library.add("initial.jpg", post_id=501)
+    library.formats("{model_username}/All/", "{media_id}.{ext}")
+    undo_file = library.run(apply=True)["undo_file"]
+    target = library.root / NAME / "All" / "1.jpg"
+    if change == "new_owner":
+        library.formats("{model_username}/Other/", "{media_id}.{ext}")
+        library.run(apply=True)
+        library.add(target.name, folder=f"{NAME}/All", content=b"replacement")
+    elif change == "new_copy":
+        target.write_bytes(b"replacement")
+    elif change == "new_rows":
+        library.add(target.name, folder=f"{NAME}/All", on_disk=False)
+    else:
+        with closing(sqlite3.connect(library.db)) as conn, conn:
+            conn.execute("UPDATE medias SET media_id = 55")
+    before = library.rows(), target.read_bytes()
+    for apply in (False, True):
+        result = tool.undo(undo_file, apply=apply)
+        assert result["left"] and not result["files_to_rename_back"]
+        assert not original.exists()
+        assert (library.rows(), target.read_bytes()) == before
+
+
+def test_undo_can_recover_a_file_moved_before_the_database_commit(tmp_path):
+    library = Library(tmp_path)
+    library.post(501)
+    old = library.add("initial.jpg", post_id=501)
+    library.formats("{model_username}/All/", "{media_id}.{ext}")
+    before = library.rows()
+    undo_file = library.run(apply=True)["undo_file"]
+    with closing(sqlite3.connect(library.db)) as conn, conn:
+        conn.execute("UPDATE medias SET directory=?, filename=?", (str(old.parent), old.name))
+    result = tool.undo(undo_file, apply=True)
+    assert (result["renamed_back"], result["rows_restored"]) == (1, 0)
+    assert old.is_file() and library.rows() == before
+
+
+def test_legacy_undo_rechecks_its_recorded_rows(tmp_path):
+    library = Library(tmp_path)
+    old = library.add("initial.jpg")
+    library.formats("{model_username}/All/", "{media_id}.{ext}")
+    undo_file = Path(library.run(apply=True)["undo_file"])
+    record = json.loads(undo_file.read_text(encoding="utf-8"))
+    record["version"] = 1
+    record.pop("path_root")
+    for entry in record["files"]:
+        entry.pop("identity")
+        entry.pop("owners")
+    undo_file.write_text(json.dumps(record), encoding="utf-8")
+    assert tool.undo(undo_file, apply=True)["rows_restored"] == 1
+    assert old.is_file()
