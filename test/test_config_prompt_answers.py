@@ -37,21 +37,6 @@ def test_space_replacer_answer_is_saved_where_it_is_read(monkeypatch):
     assert data.get_spacereplacer(config=saved) == "+"
 
 
-def test_ffmpeg_prompt_offers_the_configured_path_not_the_runtime_fallback(monkeypatch):
-    asked = {}
-    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
-    monkeypatch.setattr(config_prompts.promptClasses, "batchConverter", _answer_with_defaults(asked))
-    # config.json has no ffmpeg path; OFSC_FFMPEG_DEFAULT gives one at runtime
-    monkeypatch.setattr(config_prompts.data, "get_ffmpeg", lambda config=None: "")
-    monkeypatch.setattr(
-        settings, "get_settings", lambda: SimpleNamespace(ffmpeg="/from/env/ffmpeg")
-    )
-
-    config_prompts.binary_config()
-
-    assert asked["ffmpeg"]["default"] == ""
-
-
 @pytest.mark.parametrize(
     "key,old,answer",
     [
@@ -190,6 +175,21 @@ def test_a_saved_off_hash_mode_in_any_case_turns_hashing_off(monkeypatch, hash_c
     config_file.write_config(current)
     settings.update_settings()
     assert settings.get_settings().hash is None
+
+
+def test_ffmpeg_prompt_offers_the_configured_path_not_the_runtime_fallback(monkeypatch):
+    asked = {}
+    monkeypatch.setattr(config_prompts.config_file, "open_config", lambda: {})
+    monkeypatch.setattr(config_prompts.promptClasses, "batchConverter", _answer_with_defaults(asked))
+    # config.json has no ffmpeg path; OFSC_FFMPEG_DEFAULT gives one at runtime
+    monkeypatch.setattr(config_prompts.data, "get_ffmpeg", lambda config=None: "")
+    monkeypatch.setattr(
+        settings, "get_settings", lambda: SimpleNamespace(ffmpeg="/from/env/ffmpeg")
+    )
+
+    config_prompts.binary_config()
+
+    assert asked["ffmpeg"]["default"] == ""
 
 
 @pytest.mark.parametrize("desc", [True, False])
