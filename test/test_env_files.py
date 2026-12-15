@@ -153,3 +153,32 @@ def test_python_text_fallback_warns_with_the_key(
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert warnings[0].startswith(f"{key}: couldn't store the value as JSON")
+
+def test_removed_files_restore_environment_and_drop_absent_keys(clean_env, monkeypatch):
+    monkeypatch.setenv("OFSC_TEST_STRING", "original")
+    first = clean_env / "first.env"
+    last = clean_env / "last.json"
+    first.write_text("OFSC_TEST_STRING=one\nOFSC_TEST_INT=18\n")
+    last.write_text('{"OFSC_TEST_STRING": "two"}')
+    load_env_files([first, last])
+    assert os.environ["OFSC_TEST_STRING"] == "two"
+    load_env_files([last, first])
+    assert os.environ["OFSC_TEST_STRING"] == "one"
+    load_env_files([last])
+    assert "OFSC_TEST_INT" not in os.environ
+    load_env_files([])
+    assert os.environ["OFSC_TEST_STRING"] == "original"
+
+
+def test_failed_reload_keeps_last_successful_values(clean_env):
+    first = clean_env / "first.env"
+    broken = clean_env / "broken.json"
+    first.write_text("OFSC_TEST_STRING=one\n")
+    load_env_files([first])
+    first.write_text("OFSC_TEST_STRING=two\n")
+    broken.write_text("{")
+    with pytest.raises(ValueError):
+        load_env_files([first, broken])
+    assert os.environ["OFSC_TEST_STRING"] == "one"
+    load_env_files([])
+    assert "OFSC_TEST_STRING" not in os.environ

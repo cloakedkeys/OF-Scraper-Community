@@ -26,24 +26,41 @@ def _env_text(key, value):
     return str(value)
 
 
+# Only restore values this loader set and nobody else has changed since.
+_overrides = {}
+
+
+def _restore(values):
+    for key, (original, applied) in values.items():
+        if os.environ.get(key) != applied:
+            continue
+        if original is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = original
+
+
 def load_env_files(values: list[str] | None):
-    """
-    Loads environment variables from a list of file paths.
-    Supports .env, .yaml/.yml, and .json formats.
-    Later files in the list will override earlier ones for conflicting keys.
+    """Apply files in order and undo overrides from removed files."""
+    global _overrides
+    previous = {
+        key: pair for key, pair in _overrides.items()
+        if os.environ.get(key) == pair[1]
+    }
+    _restore(previous)
+    current = {}
+    try:
+        # The local .env provides defaults for explicit files, in list order.
+        load_dotenv(override=True)
+        _apply_files(values or [], current)
+    except BaseException:
+        _restore(current)
+        os.environ.update({key: pair[1] for key, pair in previous.items()})
+        raise
+    _overrides = current
 
-    Args:
-        values (list[str] | None): A list of file paths to load.
 
-    Raises:
-        FileNotFoundError: If a specified file path does not exist.
-        ValueError: If a YAML or JSON file is malformed or not a dictionary.
-        Exception: For other unexpected errors during file processing.
-    """
-    # load local env
-    load_dotenv(override=True)
-    if not values:  # If no paths were provided, do nothing
-        return
+def _apply_files(values, current):
     for value in values:
         if not value:
             continue
@@ -74,8 +91,12 @@ def load_env_files(values: list[str] | None):
                 data = dotenv_values(dotenv_path=file_path)
 
             if data:
-                # Update os.environ, ensuring all keys and values are strings
-                os.environ.update({str(k): _env_text(k, v) for k, v in data.items()})
+                for key, value in data.items():
+                    key = str(key)
+                    text = _env_text(key, value)
+                    original = current[key][0] if key in current else os.environ.get(key)
+                    os.environ[key] = text
+                    current[key] = (original, text)
                 log.info(
                     f"Successfully loaded environment variables from '{file_path}'"
                 )
