@@ -519,6 +519,20 @@ def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
     _drive(media_rows, steps, post_rows=[], size=(250, 60))
 
 
+def test_worker_redraws_on_app_thread(table_env, monkeypatch):
+    import threading
+
+    async def steps(app, pilot):
+        calls = []
+        monkeypatch.setattr(app, "update_cart_info", lambda: calls.append(threading.get_ident()))
+        await asyncio.to_thread(app.update_cell_state, "1", "[downloaded]")
+        await pilot.pause()
+        assert calls and set(calls) == {threading.get_ident()}
+        assert app.table_data[0]["downloaded"]
+
+    _drive([_row(1)], steps)
+
+
 def test_a_readable_date_bound_still_filters(table_env):
     media_rows = [
         _row(1, post_date="2024-05-01 12:00:00"),
