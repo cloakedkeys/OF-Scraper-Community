@@ -16,6 +16,7 @@ from ofscraper.db.operations_.media import (
     get_media_ids_downloaded_model_sync,
     get_media_post_ids_downloaded,
 )
+from ofscraper.filters.media.identity import download_key
 from ofscraper.scripts.skip_download_script import retry_permanent_skips
 from ofscraper.utils.args.accessors.areas import get_download_area
 
@@ -47,7 +48,7 @@ def media_key(item):
     allow-dupes its id and post, so each post gets its own copy (Purchased
     copies too; --skip-purchased-dupes is applied by
     ``skip_purchased_copies`` when picking downloads, not here)."""
-    return (item.id, item.post_id) if settings.allow_dupes() else item.id
+    return download_key(item.id, getattr(item, "post_id", None), per_post=settings.allow_dupes())
 
 
 # dupe filters that prioritize viewable
