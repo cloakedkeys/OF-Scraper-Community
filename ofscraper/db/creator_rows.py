@@ -70,11 +70,12 @@ class FileRows:
 
     @property
     def site(self):
-        recorded = None
+        recorded = ""
         if "schema_flags" in self.tables():
             flags = self.select("schema_flags", ["flag_value"], "flag_name = 'site'")
             if flags:
-                recorded = flags[0][0]
+                # a blank flag is no flag: the creator IDs decide
+                recorded = str(flags[0][0] or "").strip()
         ids = []
         if not recorded and "user_id" in self.columns("profiles"):
             ids = self.select("profiles", ["user_id"])

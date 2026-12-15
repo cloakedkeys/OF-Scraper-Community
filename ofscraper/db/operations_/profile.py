@@ -317,7 +317,8 @@ def check_profile_table_exists(model_id=None, username=None, conn=None, **kwargs
 
 
 async def get_database_site(db_path):
-    recorded = others.get_site_flag(db_path=db_path)
+    # a blank flag is no flag: the creator IDs decide
+    recorded = str(others.get_site_flag(db_path=db_path) or "").strip()
     profiles = [] if recorded else await get_all_profiles(db_path=db_path)
     return sites.database_site(recorded, (p["user_id"] for p in profiles or []))
 

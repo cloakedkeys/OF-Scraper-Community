@@ -124,7 +124,10 @@ class MergeDatabase:
             # the site the merged database is for. One with nothing in it,
             # and no site recorded, takes the site of the first one merged
             self._site = await self._site_of(self._new_db)
-            self._site_recorded = get_site_flag(db_path=self._new_db) is not None
+            # a blank site record counts as none, as it does for _site_of
+            self._site_recorded = bool(
+                str(get_site_flag(db_path=self._new_db) or "").strip()
+            )
             self._site_open = not self._site_recorded and await self._nothing_in(
                 self._new_db
             )
