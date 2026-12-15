@@ -551,3 +551,12 @@ def test_note_says_when_the_limits_apply(width):
             assert note.region.y >= box.bottom
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("args", [{"size_max": 1024}], indirect=True)
+def test_mount_keeps_size_override_unset(args):
+    async def steps(app, pilot):
+        assert app.query_one("#download_size_max_input").value == "1"
+        assert args.size_max is None
+
+    _drive_sizeunits(steps)
