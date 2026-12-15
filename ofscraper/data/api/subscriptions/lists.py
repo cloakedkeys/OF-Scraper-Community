@@ -115,7 +115,10 @@ def _next_offset(page, current, count, *, strict):
     """Only a final page or a larger offset can finish a request normally."""
     if not page.get("hasMore"):
         return None
-    following = page.get("nextOffset", current + count)
+    following = page.get("nextOffset")
+    # absent or null: the next page starts after this one
+    if following is None:
+        following = current + count
     if isinstance(following, str) and following.isdecimal():
         following = int(following)
     if type(following) is int and following > current:
