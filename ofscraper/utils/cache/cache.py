@@ -32,78 +32,50 @@ def _check_profile():
         _cache_settings = current
 
 
+def _open_cache():
+    """The cache for the current profile, opened if needed. Hold the lock."""
+    global cache
+    _check_profile()
+    if cache is None:
+        cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
+    return cache
+
+
 def get(*args, **kwargs):
-    global lock
-    lock.acquire()
-    try:
+    with lock:
         if settings.get_settings().cached_disabled:
             return kwargs.get("default")
-        global cache
-        _check_profile()
-        if cache is None:
-            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
-        value = cache.get(*args, **kwargs)
+        opened = _open_cache()
+        value = opened.get(*args, **kwargs)
         # diskcache keeps one sqlite connection per thread; worker threads
         # never closed theirs (set() already closes after writing)
         if threading.current_thread() is not threading.main_thread():
-            cache.close()
+            opened.close()
         return value
-    except Exception as E:
-        raise E
-    finally:
-        lock.release()
 
 
 def set(*args, auto_close=True, **kwargs):
-    global lock
-    lock.acquire()
-    try:
+    with lock:
         if settings.get_settings().cached_disabled:
             return
-        global cache
-        _check_profile()
-        if cache is None:
-            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
-        cache.set(*args, **kwargs)
-    except Exception as E:
-        raise E
-    finally:
-        lock.release()
+        _open_cache().set(*args, **kwargs)
     if auto_close:
         close()
 
 
 def close(*args, **kwargs):
-    global lock
-    lock.acquire()
-    try:
+    with lock:
         if settings.get_settings().cached_disabled:
             return None
-        global cache
         if cache is None:
             # nothing open to close; opening the cache here would make a dry
             # run copy it again after its copies were removed
             return None
         cache.close(*args, **kwargs)
-    except Exception as E:
-        raise E
-    finally:
-        lock.release()
 
 
 def touch(*args, **kwargs):
-    global lock
-    lock.acquire()
-    try:
+    with lock:
         if settings.get_settings().cached_disabled:
             return None
-        global cache
-        _check_profile()
-        if cache is None:
-            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
-        cache.touch(*args, **kwargs)
-
-    except Exception as E:
-        raise E
-    finally:
-        lock.release()
+        _open_cache().touch(*args, **kwargs)
