@@ -62,6 +62,58 @@ def skip_lines(caplog):
 AGAIN = " (--force-all downloads them again, or manual --url for one post)"
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("overwrite", [False, True])
+@pytest.mark.parametrize("other_area", ["Messages", "Stories", "Profile"])
+def test_same_id_in_different_areas_keeps_independent_actions(
+    run_with, reverse, other_area, overwrite
+):
+    opts = run_with("--text", "--force-all")
+    opts.actions = ["like", "download"]
+    post = posts_.Post(item(8, "post"), MODEL_ID, USERNAME, "Timeline")
+    other = posts_.Post(item(8, "other"), MODEL_ID, USERNAME, other_area)
+    other.post["media"][0]["id"] = 81
+    collection = PostCollection(MODEL_ID, USERNAME)
+    for candidate in ([other, post] if reverse else [post, other]):
+        actions = ["download", "text"]
+        if candidate is post:
+            actions.append("like")
+        collection.add_post(candidate, actions=actions, overwrite=overwrite)
+
+    assert sorted(m.id for m in collection.get_media_to_download()) == [80, 81]
+    assert collection.find_media_item(80).post is post
+    assert collection.find_media_item(81).post is other
+    assert collection.get_posts_to_like() == [post]
+    assert {p.text for p in collection.get_posts_for_text_download()} == {"post", "other"}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("area, kind", [("Timeline", "post"), ("Messages", "message")])
+@pytest.mark.parametrize("locked", [False, True])
+def test_real_copies_keep_the_viewable_media_and_both_actions(
+    run_with, reverse, area, kind, locked
+):
+    opts = run_with("--text", "--force-all")
+    opts.actions = ["like", "download"]
+    original = posts_.Post(item(8, "original"), MODEL_ID, USERNAME, area)
+    original.post["isOpened"] = not locked
+    original.post["media"][0]["canView"] = not locked
+    purchase = posts_.Post(item(8, "purchase"), MODEL_ID, USERNAME, "Paid")
+    purchase.post["responseType"] = kind
+    collection = PostCollection(MODEL_ID, USERNAME)
+    for candidate in ([purchase, original] if reverse else [original, purchase]):
+        actions = ["download"] if candidate is purchase else ["text", "metadata", "like"]
+        collection.add_post(candidate, actions=actions)
+
+    expected = purchase if locked else original
+    assert collection.posts == [expected]
+    assert [m.post for m in collection.get_media_to_download()] == [expected]
+    assert [m.post for m in collection.get_media_for_metadata()] == [expected]
+    assert collection.get_posts_for_text_download() == [expected]
+    assert collection.get_posts_to_like() == ([original] if area == "Timeline" and not locked else [])
+    assert not filters.is_purchased_copy(expected.all_media[0])
+
+
 def test_media_left_out_by_block_ads_is_reported(run_with, caplog):
     run_with("--block-ads")
     collection = collect([
