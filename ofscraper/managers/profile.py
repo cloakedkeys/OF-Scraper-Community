@@ -53,6 +53,7 @@ class ProfileManager:
         profile_path = common_paths.get_config_home() / profile_name
         if profile_path.exists():
             log.info(f"Removing profile directory: {profile_path}")
+            cache.invalidate()
             shutil.rmtree(profile_path)
 
         log.info(f"[green]Successfully deleted profile '{profile_name}'[/green]")

@@ -335,6 +335,33 @@ def test_rename_default_profile_keeps_its_cache(profile_cache):
     assert not first.exists()
 
 
+def test_delete_profile_closes_previous_cache_before_removal(profile_cache, monkeypatch):
+    import shutil
+    from unittest.mock import Mock
+
+    profile, cache = profile_cache
+    profile.switch_profile("first_profile")
+    folder = cache.common_paths.getcachepath().parent
+    cache.set("saved", "first", auto_close=False)
+    close = Mock(wraps=cache.cache.close)
+    monkeypatch.setattr(cache.cache, "close", close)
+    profile.switch_profile("second_profile")
+
+    # Windows cannot remove cache.db while the previous profile holds it open.
+    remove = shutil.rmtree
+
+    def remove_after_close(path):
+        assert path == folder
+        close.assert_called_once()
+        assert cache.cache is None
+        remove(path)
+
+    monkeypatch.setattr(shutil, "rmtree", remove_after_close)
+    profile.delete_profile("first_profile")
+    assert not folder.exists()
+    assert cache.get("saved") is None
+
+
 def test_load_with_nothing_saved_hides_the_extra_columns(store):
     prefs = columns.ColumnPrefs()
     prefs.load()

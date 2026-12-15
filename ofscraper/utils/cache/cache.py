@@ -12,7 +12,7 @@ _cache_settings = None
 
 
 def invalidate():
-    """Release the current directory before a profile moves."""
+    """Release the current directory before a profile moves or is deleted."""
     global cache, _cache_settings
     with lock:
         if cache is not None:
@@ -21,19 +21,15 @@ def invalidate():
         _cache_settings = None
 
 
-def _current_cache():
-    """Recheck the profile and disk on settings changes, under lock."""
+def _check_profile():
+    """Discard a stale cache on settings changes, under lock."""
     global cache, _cache_settings
     current = settings.get_settings()
-    if cache is None or current is not _cache_settings:
-        path = common_paths.getcachepath()
-        if cache is not None and cache.directory != str(path):
+    if current is not _cache_settings:
+        if cache is not None and cache.directory != str(common_paths.getcachepath()):
             cache.close()
             cache = None
-        if cache is None:
-            cache = Cache(path, disk=data.get_cache_mode())
         _cache_settings = current
-    return cache
 
 
 def get(*args, **kwargs):
@@ -42,7 +38,10 @@ def get(*args, **kwargs):
     try:
         if settings.get_settings().cached_disabled:
             return kwargs.get("default")
-        cache = _current_cache()
+        global cache
+        _check_profile()
+        if cache is None:
+            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
         value = cache.get(*args, **kwargs)
         # diskcache keeps one sqlite connection per thread; worker threads
         # never closed theirs (set() already closes after writing)
@@ -61,7 +60,10 @@ def set(*args, auto_close=True, **kwargs):
     try:
         if settings.get_settings().cached_disabled:
             return
-        cache = _current_cache()
+        global cache
+        _check_profile()
+        if cache is None:
+            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
         cache.set(*args, **kwargs)
     except Exception as E:
         raise E
@@ -95,7 +97,10 @@ def touch(*args, **kwargs):
     try:
         if settings.get_settings().cached_disabled:
             return None
-        cache = _current_cache()
+        global cache
+        _check_profile()
+        if cache is None:
+            cache = Cache(common_paths.getcachepath(), disk=data.get_cache_mode())
         cache.touch(*args, **kwargs)
 
     except Exception as E:
