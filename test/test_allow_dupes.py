@@ -528,6 +528,38 @@ def test_update_does_not_claim_another_posts_template_file(env, monkeypatch):
         assert rows(env)[1][2] == 0
 
 
+def test_update_finds_this_posts_file_after_another_posts_recorded_one(env, monkeypatch):
+    # post 2's row still records post 1's file, from an older template
+    items = first_post_saved(env)
+    asyncio.run(
+        mark_media_as_downloaded(
+            items[1], model_id=MODEL_ID, username=USERNAME, downloaded=False,
+            filename="caption.jpg", directory=str(env.out),
+        )
+    )
+    # and the template now names post 2's own copy, which is on disk
+    own = env.out / "caption_7.jpg"
+    own.write_bytes(b"post 2's copy")
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[1], USERNAME, MODEL_ID, FakePlaceholder(own),
+    ))
+    assert rows(env) == [(7, 1, 1, "caption.jpg"), (7, 2, 1, "caption_7.jpg")]
+
+
+def test_update_does_not_record_another_posts_file(env, monkeypatch):
+    items = first_post_saved(env)
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[1], USERNAME, MODEL_ID, FakePlaceholder(env.out / "caption.jpg"),
+    ))
+    assert rows(env) == [(7, 1, 1, "caption.jpg"), (7, 2, 0, None)]
+
+
 def test_update_keeps_this_posts_file_when_post_ids_are_text(env, monkeypatch):
     # PostgreSQL returns medias.post_id as text
     items = first_post_saved(env)

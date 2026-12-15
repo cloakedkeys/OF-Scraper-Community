@@ -67,15 +67,25 @@ class MetaDataManager:
             recorded = self._metadata_recorded_file(prevData)
             if settings.get_settings().metadata == "update":
                 planned = pathlib.Path(placeholderObj.trunicated_filepath)
-                candidate = recorded or planned
-                # A file this row recorded as downloaded is its own. Any other
-                # file can belong to another post.
-                present = candidate.is_file() and (
-                    (recorded is not None and bool(prevData.get("downloaded")))
-                    or not await self._claimed_by_another_post(
-                        candidate, ele, model_id, username
+
+                async def claimed(path):
+                    return await self._claimed_by_another_post(
+                        path, ele, model_id, username
                     )
-                )
+
+                # A file this row recorded as downloaded is its own. Any other
+                # file can belong to another post: then this post's own copy
+                # may be at the planned path.
+                if recorded is not None and (
+                    bool(prevData.get("downloaded")) or not await claimed(recorded)
+                ):
+                    candidate, present = recorded, True
+                elif planned.is_file() and not await claimed(planned):
+                    candidate, present = planned, True
+                else:
+                    present = False
+                    # record no other post's file as this one's
+                    candidate = None if planned.is_file() else planned
                 await mark_media_as_downloaded(
                     ele,
                     filepath=candidate,
@@ -85,7 +95,7 @@ class MetaDataManager:
                     hashdata=(
                         hash.get_hash(candidate)
                         if present and settings.get_settings().hash
-                        else prevData.get("hash") if present and recorded else None
+                        else prevData.get("hash") if present and candidate == recorded else None
                     ),
                     size=candidate.stat().st_size if present else None,
                 )
