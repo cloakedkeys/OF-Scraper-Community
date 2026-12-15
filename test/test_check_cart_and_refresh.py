@@ -146,6 +146,8 @@ def test_text_only_is_not_a_failed_media_batch(monkeypatch, batch):
     from unittest.mock import AsyncMock
 
     # Real batch, retry and process_dicts. Replace text I/O and network.
+    for media in batch.media:
+        media.post = SimpleNamespace(id=media.id, text_status="saved")
     monkeypatch.setattr(
         download.settings, "get_settings", lambda: SimpleNamespace(text=True, text_only=True)
     )
@@ -159,6 +161,45 @@ def test_text_only_is_not_a_failed_media_batch(monkeypatch, batch):
         batch.refill.call_count,
         batch.totals["failed"],
     ) == (1, 0, 0)
+
+
+def test_text_only_reports_failed_writes_for_every_row_of_the_post(monkeypatch, batch):
+    import ofscraper.utils.text as text
+    from ofscraper.classes.of.posts import Post
+
+    for media, pid in zip(batch.media, (10, 10, 20, 30), strict=True):
+        media.post = Post(
+            {"id": pid, "text": "caption" if pid != 30 else ""}, 1, "a_creator", "timeline"
+        )
+    monkeypatch.setattr(check.manager.Manager, "stats_manager", Mock(), raising=False)
+    monkeypatch.setattr(
+        download.settings, "get_settings",
+        lambda: SimpleNamespace(text=True, text_only=True, force_all=False, force_model_unique=False),
+    )
+    monkeypatch.setattr(text, "logging", Mock())
+    monkeypatch.setattr(text, "file_text", lambda value: value)
+    original_write = text._write_text
+
+    async def write(post):
+        if post.id == 20:
+            post.mark_text("saved")
+        else:
+            await original_write(post)
+
+    monkeypatch.setattr(text, "_write_text", write)
+    paths = Mock(side_effect=PermissionError("directory is read-only"))
+    monkeypatch.setattr(text.placeholder, "Textholders", paths)
+    with asyncio.Runner() as runner:
+        runner.get_loop()
+        batch.go()
+    paths.assert_called_once()
+    assert batch.media[0].post.text_status == "failed"
+    assert [call.args[1] for call in batch.updates.call_args_list] == [
+        "[failed]", "[failed]", "[skipped]", "[skipped]",
+    ]
+    assert batch.totals["failed"] == 2
+    batch.refill.assert_not_called()
+    batch.record.assert_not_called()
 
 
 def test_unreported_file_is_failed_after_one_refill_and_retry(monkeypatch, batch, caplog):
