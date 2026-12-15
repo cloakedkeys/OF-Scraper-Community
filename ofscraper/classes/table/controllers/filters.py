@@ -53,9 +53,24 @@ def _filter(rows, query_one, name, value):
     if node is None:
         return rows
     try:
+        if not rows:
+            # The widget parses its inputs during comparison. Use the field's
+            # empty value to check them even when an earlier filter matched nothing.
+            node.compare(value({}))
+            return rows
         return [row for row in rows if node.compare(value(row))]
     except Exception as exc:
-        raise InvalidFilter(f"Check the {name.replace('_', ' ')} filter.") from exc
+        label = name.replace("post_post_", "post_").replace("_", " ")
+        message = f"Check the {label} filter."
+        if name in {"post_date", "post_post_date"} and isinstance(exc, ValueError):
+            message += f" {exc}."
+        raise InvalidFilter(message) from exc
+
+
+def in_table_order(rows: list, filtered: list) -> list:
+    """Follow the new sort order without evaluating every filter twice."""
+    indices = {row["index"] for row in filtered}
+    return [row for row in rows if row["index"] in indices]
 
 
 def filter_media_rows(rows: list, query_one) -> list:
@@ -69,9 +84,10 @@ def filter_post_rows(rows: list, query_one) -> list:
     for widget_id, value in POST_FILTERS:
         rows = _filter(rows, query_one, widget_id, value)
     minimum = _optional_widget(query_one, "post_min_new_media_input")
-    if minimum is not None and minimum.value:
-        if not minimum.value.isdecimal():
+    text = minimum.value.strip() if minimum is not None else ""
+    if text:
+        if not text.isdecimal():
             raise InvalidFilter("Enter a whole number for minimum new media.")
-        count = int(minimum.value)
+        count = int(text)
         rows = [r for r in rows if int(r.get("new_media", 0)) >= count]
     return _filter(rows, query_one, "post_mediatype", lambda r: r.get("_mediatypes", set()))
