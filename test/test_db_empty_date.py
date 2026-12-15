@@ -121,6 +121,7 @@ def run_db(monkeypatch, tmp_path):
             db_command.manager, "Manager", SimpleNamespace(current_model_manager=model_manager)
         )
         monkeypatch.setattr(db_command.actions, "select_areas", lambda: None)
+        monkeypatch.setattr(db_command.time, "sleep", lambda seconds: None)
         monkeypatch.setattr(db_command, "add_other_handler", lambda log: None)
         out = io.StringIO()
         console = Console(file=out, width=400)

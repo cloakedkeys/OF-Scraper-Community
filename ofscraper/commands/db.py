@@ -1,5 +1,6 @@
 import csv
 import logging
+import time
 from collections import OrderedDict
 
 import arrow
@@ -54,6 +55,8 @@ class DBManager:
 
     def print_media(self):
         self.get_wanted_media()
+        # allow logs to  print
+        time.sleep(1.5)
         self.print_dictionary_table()
         if settings.get_settings().export:
             self.clean_dictionaries()
