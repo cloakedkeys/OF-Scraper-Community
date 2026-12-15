@@ -58,8 +58,10 @@ def create_backup_transition(model_id=None, username=None, db_path=None, **kwarg
 def _copy_database(source, destination):
     """Copy committed pages through SQLite so an open WAL is included."""
     uri = wrapper._read_only_uri(pathlib.Path(source).resolve())
-    with contextlib.closing(sqlite3.connect(uri, uri=True)) as reader:
-        with contextlib.closing(sqlite3.connect(destination)) as writer:
+    # wait for a busy database as other database work does
+    wait = of_env.getattr("DATABASE_TIMEOUT")
+    with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=wait)) as reader:
+        with contextlib.closing(sqlite3.connect(destination, timeout=wait)) as writer:
             reader.backup(writer)
 
 
