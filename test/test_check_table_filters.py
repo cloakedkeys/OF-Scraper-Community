@@ -152,6 +152,17 @@ def test_purchased_visible_with_all_post_types_selected(table_env):
     _drive(rows, steps)
 
 
+def test_purchased_alone_shows_only_purchased_rows(table_env):
+    rows = [_row(1), _row(2, responsetype="Purchased")]
+
+    async def steps(app, pilot):
+        app.query_one("#responsetype").update_table_val("purchased")
+        app.filter_table()
+        assert [row["index"] for row in app._filtered_rows] == [2]
+
+    _drive(rows, steps)
+
+
 @pytest.mark.usefixtures("table_env")
 def test_response_filter_lists_every_type_checked_in_order():
     async def steps(app, pilot):
