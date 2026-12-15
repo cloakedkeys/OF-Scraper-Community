@@ -410,7 +410,8 @@ class InputApp(App):
             self.set_active_tab("columns_tab")
 
     def action_toggle_extra_columns(self) -> None:
-        if self.is_sidebar_open:
+        # Reloading the selectors here would discard pending column edits.
+        if self._active_page() in {None, "columns_page"}:
             return
         self.column_prefs.toggle_extra()
         self._sync_column_selectors()
