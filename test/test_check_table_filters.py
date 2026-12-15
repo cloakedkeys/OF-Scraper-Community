@@ -519,16 +519,90 @@ def test_an_unreadable_date_bound_does_not_hide_rows(table_env):
     _drive(media_rows, steps, post_rows=[], size=(250, 60))
 
 
-def test_worker_redraw_keeps_newer_cart_selection(table_env):
+def test_worker_console_dispatch_checks_attachment_and_shutdown(table_env, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from textual.widgets import RichLog
+
+    async def steps(app, pilot):
+        console = app.query_one("#console_page_log")
+        calls = []
+        ui = threading.get_ident()
+
+        def record(widget, message):
+            calls.append((threading.get_ident(), message))
+            return widget
+
+        monkeypatch.setattr(RichLog, "write", record)
+        # The production thread isn't given Textual's active_app context.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            assert await asyncio.wrap_future(worker.submit(console.write, "first")) is console
+            await pilot.pause()
+            assert calls == [(ui, "first")]
+            pending = []
+            with monkeypatch.context() as patch:
+                patch.setattr(app, "call_later", lambda *args: pending.append(args))
+                await asyncio.wrap_future(worker.submit(console.write, "late"))
+            assert len(pending) == 1
+            await console.remove()
+            callback, *args = pending[0]
+            callback(*args)
+            assert calls == [(ui, "first")]
+
+    _drive([_row(1)], steps)
+
+
+def test_closing_loop_does_not_break_worker_results_or_console(table_env, monkeypatch):
+    from concurrent.futures import CancelledError, ThreadPoolExecutor
+
+    async def steps(app, pilot):
+        console = app.query_one("#console_page_log")
+
+        def closed(*args, **kwargs):
+            raise RuntimeError("Event loop is closed")
+
+        def cancelled(*args, **kwargs):
+            raise CancelledError()
+
+        with ThreadPoolExecutor(max_workers=1) as worker, monkeypatch.context() as patch:
+            patch.setattr(app, "call_later", closed)
+            await asyncio.wrap_future(worker.submit(app.update_cell_state, "1", "[downloaded]"))
+            assert app.table_data[0]["downloaded"]
+            assert await asyncio.wrap_future(worker.submit(console.write, "late")) is console
+            patch.setattr(app, "call_from_thread", cancelled)
+            await asyncio.wrap_future(worker.submit(app.update_cell_state, "2", "[failed]"))
+            assert app.table_data[1]["download_cart"] == "[failed]"
+
+    _drive([_row(1), _row(2)], steps)
+
+
+def test_worker_redraw_keeps_newer_cart_selection(table_env, monkeypatch):
     import threading
 
     async def steps(app, pilot):
         # Retry before the event loop processes the worker's queued redraw.
-        worker = threading.Thread(target=app.update_cell_state, args=("1", "[failed]", "bold red"))
-        worker.start()
-        worker.join(timeout=5)
+        pending = []
+        changes = []
+        set_state = app.cart.set_state
+
+        def record(*args):
+            changes.append(threading.get_ident())
+            return set_state(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(app, "call_later", lambda *args: pending.append(args))
+            patch.setattr(app.cart, "set_state", record)
+            worker = threading.Thread(target=app.update_cell_state, args=("1", "[failed]", "bold red"))
+            worker.start()
+            await asyncio.to_thread(worker.join, 5)
+        assert not worker.is_alive()
+        assert changes == [threading.get_ident()]
         assert app.table_data[0]["download_cart"] == "[failed]"
         app.action_select_current_page()
+        assert len(pending) == 1
+        callback, *args = pending[0]
+        callback(*args)
         await pilot.pause()
         assert app.cart.cart_rows() == app.table_data
         assert app.table.get_cell("1", "download_cart").plain == "[added]"

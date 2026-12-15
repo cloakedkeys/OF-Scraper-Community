@@ -2,6 +2,8 @@ import logging
 import queue
 import re
 import threading
+from concurrent.futures import CancelledError
+from contextlib import suppress
 
 from rich.text import Text
 from textual import events
@@ -772,12 +774,23 @@ class InputApp(App):
 
     def update_cell_state(self, row_key, new_state, style="white"):
         """Allows background threads to safely update the table state and UI"""
-        # Finish the row even if the table closes before the next redraw.
-        self.cart.set_state(row_key, new_state)
         if threading.get_ident() != self._thread_id:
-            if self.is_running:
+            # Commit the result on the UI thread before the worker continues.
+            # The redraw can wait, but retries must see the finished row now.
+            if not self.is_running:
+                self.cart.set_state(row_key, new_state)
+                return
+            try:
+                self.call_from_thread(self.cart.set_state, row_key, new_state)
+            except (RuntimeError, CancelledError):
+                # The loop stopped after the running check.
+                self.cart.set_state(row_key, new_state)
+                return
+            # The result is already recorded if shutdown wins this race.
+            with suppress(RuntimeError):
                 self.call_later(self._draw_result, str(row_key), new_state, style)
             return
+        self.cart.set_state(row_key, new_state)
         self._draw_result(str(row_key), new_state, style)
 
     def _draw_result(self, row_key, new_state, style):
