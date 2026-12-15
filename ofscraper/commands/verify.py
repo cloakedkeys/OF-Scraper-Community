@@ -10,7 +10,6 @@ next normal run downloads it again. See VERIFY.md.
 """
 
 import argparse
-import io
 import json
 import os
 import re
@@ -99,13 +98,9 @@ def _full_path(directory, filename, path_root, mappings):
 
 def file_hash(path):
     """The hash the scraper records with remove_hash_match (utils/hash.py)."""
-    import xxhash
+    from ofscraper.utils.digest import file_digest
 
-    hasher = xxhash.xxh128()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(io.DEFAULT_BUFFER_SIZE * 128), b""):
-            hasher.update(block)
-    return hasher.hexdigest()
+    return file_digest(path)
 
 
 def _check(path, recorded_size, recorded_hash=None, hashing=False):

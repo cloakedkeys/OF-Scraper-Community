@@ -1,10 +1,7 @@
-import io
 import itertools
 import logging
 import os
 import pathlib
-
-import xxhash
 
 import ofscraper.classes.placeholder as placeholder
 import ofscraper.db.operations_.wrapper as db_wrapper
@@ -14,6 +11,7 @@ from ofscraper.db.operations_.media import (
     get_dupe_media_copies,
     point_media_at_kept_files,
 )
+from ofscraper.utils.digest import file_digest
 
 log = logging.getLogger("shared")
 
@@ -39,14 +37,9 @@ def get_hash(
 
 
 def _calc_hash(file_data):
-    hasher = xxhash.xxh128()
-    BUF_SIZE = of_env.getattr("BUF_SIZE")
-    with open(file_data, "rb") as f:
-        buffered_f = io.BufferedReader(f, buffer_size=BUF_SIZE)
-        for block in iter(lambda: buffered_f.read(BUF_SIZE), b""):
-            hasher.update(block)
-    fileHashes[str(file_data)] = hasher.hexdigest()
-    return hasher.hexdigest()
+    digest = file_digest(file_data, of_env.getattr("BUF_SIZE"))
+    fileHashes[str(file_data)] = digest
+    return digest
 
 
 def removes_duplicates():
