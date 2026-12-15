@@ -11,6 +11,7 @@ import math
 import random
 import threading
 import time
+from contextvars import ContextVar
 
 import ofscraper.utils.events as events
 from ofscraper.utils.username_match import matches_account, username_keys
@@ -172,10 +173,19 @@ def merge_targets(*target_groups, excluded=None) -> list[dict]:
     ]
 
 
+# Site lookups need their merged targets immediately, but a watcher must
+# validate the whole poll before showing them. Concurrent watchers are isolated.
+_pending_targets = ContextVar("pending_targets", default=None)
+
+
 def emit_targets(site: str, *target_groups, excluded=None) -> list[dict]:
-    """Merge target groups, emit ``live_poll`` (``state='targets'``), and return them."""
+    """Merge targets and publish them when the watcher's poll is accepted."""
     targets = merge_targets(*target_groups, excluded=excluded)
-    events.emit_sync("live_poll", state="targets", site=site, targets=targets)
+    pending = _pending_targets.get()
+    if pending is None:
+        events.emit_sync("live_poll", state="targets", site=site, targets=targets)
+    else:
+        pending.append((site, targets))
     return targets
 
 
@@ -531,9 +541,9 @@ class LiveWatcher:
                 wake.clear()
                 if revision != self._scope_revision:
                     revision = self._scope_revision
-                    if self.once and not poll:
-                        # Removing a creator narrows the one-shot result. Only
-                        # an explicit poll may add newly live creators to it.
+                    if not poll and not self._force_poll:
+                        # Removal alone only narrows the queue. Keep the
+                        # remaining creators and respect a pause in either mode.
                         queue = select_streams(queue, excluded=self.excluded_usernames)
                     else:
                         # Discard stale work even if the next lookup fails.
@@ -543,9 +553,17 @@ class LiveWatcher:
                 if poll:
                     events.emit_sync("live_poll", state="polling", site=self.site)
                     try:
-                        fetched = list(await self.fetch_online())
+                        pending = []
+                        token = _pending_targets.set(pending)
+                        try:
+                            fetched = list(await self.fetch_online())
+                        finally:
+                            _pending_targets.reset(token)
                         if revision != self._scope_revision or stop.is_set():
+                            poll = not self.paused
                             continue
+                        for site, targets in pending:
+                            events.emit_sync("live_poll", state="targets", site=site, targets=targets)
                         events.emit_sync(
                             "live_poll",
                             state="ok",
@@ -571,6 +589,9 @@ class LiveWatcher:
                                 )
                         queue = [s for s in fetched if str(s["accountId"]) not in self.suppressed]
                     except Exception as e:
+                        if revision != self._scope_revision or stop.is_set():
+                            poll = not self.paused
+                            continue
                         log.debug(f"live check failed: {e}")
                         events.emit_sync("live_poll", state="error", site=self.site, error=str(e))
                 if revision != self._scope_revision or stop.is_set():

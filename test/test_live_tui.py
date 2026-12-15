@@ -1243,11 +1243,13 @@ def test_a_lookup_row_shows_only_in_the_all_filter(status, filter_mode):
     assert not store.should_show(entry, filter_mode)
 
 
+@pytest.mark.parametrize("once", [False, True])
 @pytest.mark.parametrize("poll_again", [False, True])
-def test_once_removal_prunes_queue_without_requesting_a_poll(tui_env, poll_again):
+def test_removal_prunes_queue_without_requesting_a_poll(tui_env, once, poll_again):
     async def scenario():
         polls = 0
         started = []
+        stop = asyncio.Event()
 
         async def fetch():
             nonlocal polls
@@ -1259,42 +1261,114 @@ def test_once_removal_prunes_queue_without_requesting_a_poll(tui_env, poll_again
             started.append(stream["username"])
             if stream["username"] == "active":
                 watcher.remove_username("removed")
-                watcher.remove_username("active", account_id="id-active")
+                if once:
+                    watcher.remove_username("active", account_id="id-active")
                 if poll_again:
                     watcher.request_poll()
+            elif not once and stream["username"] == ("later" if poll_again else "waiting"):
+                stop.set()
 
-        watcher = fansly_live.LiveWatcher(fetch, record, max_concurrent=1, once=True)
-        await watcher.run()
+        watcher = fansly_live.LiveWatcher(fetch, record, max_concurrent=1, once=once)
+        await watcher.run(stop)
         assert polls == (2 if poll_again else 1)
         assert started == ["active", "waiting"] + (["later"] if poll_again else [])
 
     asyncio.run(asyncio.wait_for(scenario(), 3))
 
 
-def test_scope_change_during_poll_does_not_start_old_targets():
+@pytest.mark.parametrize("during_fetch", [False, True])
+def test_removal_while_paused_does_not_poll(tui_env, during_fetch):
+    async def scenario():
+        polls = 0
+        started = []
+        stop = asyncio.Event()
+
+        def pause_and_remove():
+            watcher.set_paused(True)
+            watcher.remove_username("active", account_id="id-active")
+
+        async def fetch():
+            nonlocal polls
+            polls += 1
+            if during_fetch and polls == 1:
+                pause_and_remove()
+            return [{"accountId": f"id-{name}", "username": name} for name in ("active", "waiting")]
+
+        async def record(stream, creator_stop):
+            started.append(stream["username"])
+            pause_and_remove()
+
+        def on_poll(state, **kw):
+            if state == "waiting" and kw["paused"]:
+                stop.set()
+
+        events.subscribe("live_poll", on_poll)
+        watcher = fansly_live.LiveWatcher(fetch, record, max_concurrent=1)
+        await watcher.run(stop)
+        assert polls == 1
+        assert started == ([] if during_fetch else ["active"])
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
+@pytest.mark.parametrize("once", [False, True])
+@pytest.mark.parametrize("fails", [False, True])
+def test_scope_change_during_poll_does_not_start_old_targets(tui_env, fails, once):
     async def scenario():
         started = []
+        polls = []
         stop = asyncio.Event()
         fetching = asyncio.Event()
         release = asyncio.Event()
 
+        def on_poll(**kw):
+            polls.append(kw)
+            if kw["state"] == "waiting":
+                stop.set()
+
+        events.subscribe("live_poll", on_poll)
+
         async def fetch():
             if not watcher.include_following:
-                stop.set()
+                fansly_live.runtime.emit_targets("fansly")
                 return []
+            targets = [{"accountId": "41", "username": "a_creator"}]
+            fansly_live.runtime.emit_targets("fansly", targets)
             fetching.set()
             await release.wait()
-            return [{"accountId": "41", "username": "a_creator"}]
+            if fails:
+                raise RuntimeError("obsolete lookup")
+            return targets
 
         async def record(stream, creator_stop):
             started.append(stream["accountId"])
 
-        watcher = fansly_live.LiveWatcher(fetch, record, include_following=True, extra_usernames=[])
+        watcher = fansly_live.LiveWatcher(fetch, record, include_following=True, once=once)
         task = asyncio.create_task(watcher.run(stop))
         await fetching.wait()
         watcher.set_include_following(False)
         release.set()
         await task
         assert started == []
+        assert not [p for p in polls if p["state"] == "error"]
+        assert [p["targets"] for p in polls if p["state"] == "targets"] == [[]]
+        assert [p["online"] for p in polls if p["state"] == "ok"] == [[]]
 
     asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_poll_error_only_shown_while_watching(tui_env, stopped):
+    polls = []
+    events.subscribe("live_poll", lambda **kw: polls.append(kw))
+    stop = asyncio.Event()
+
+    async def fetch():
+        if stopped:
+            stop.set()
+        raise RuntimeError("lookup failed")
+
+    watcher = fansly_live.LiveWatcher(fetch, None, once=True)
+    asyncio.run(watcher.run(stop))
+    errors = [p["error"] for p in polls if p["state"] == "error"]
+    assert errors == ([] if stopped else ["lookup failed"])
