@@ -784,3 +784,13 @@ def test_existing_undo_record_is_never_replaced_or_removed(library, tmp_path, mo
     with pytest.raises(FileExistsError):
         verify.verify([db], apply=True)
     assert snapshot(tmp_path) == before
+
+
+def test_undo_records_accept_a_path_given_as_text(tmp_path):
+    from ofscraper.commands.utils import undo_records
+
+    target = tmp_path / "run.undo.json"
+    undo_records.write(str(target), {"files": []})
+    assert target.read_text(encoding="utf-8") == '{"files": []}'
+    undo_records.remove_unused(str(target), RuntimeError("stopped"))
+    assert not target.exists()

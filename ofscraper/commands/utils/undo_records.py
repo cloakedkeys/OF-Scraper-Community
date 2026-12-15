@@ -2,10 +2,12 @@
 
 import json
 import os
+from pathlib import Path
 
 
 def write(undo_file, record, *, indent=None):
     """Return only after the new record has been flushed and synced."""
+    undo_file = Path(undo_file)
     # If creation fails, an existing record belongs to another run.
     output = undo_file.open("x", encoding="utf-8")
     try:
@@ -20,6 +22,7 @@ def write(undo_file, record, *, indent=None):
 
 def remove_unused(undo_file, error):
     """Report cleanup failures without hiding the original error."""
+    undo_file = Path(undo_file)
     try:
         undo_file.unlink(missing_ok=True)
     except OSError as left:
