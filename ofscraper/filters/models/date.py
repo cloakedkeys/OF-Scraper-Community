@@ -45,6 +45,9 @@ def _apply_date_filter(
 
     def filter_func(x):
         model_value = getattr(x, model_attr)
+        if model_value is None or model_value == "":
+            # An unknown date cannot satisfy an explicit date bound.
+            return False
         if requires_arrow_parse:
             # If the model's date is a string, parse it with Arrow and get the float timestamp
             value_to_compare = arrow.get(model_value).float_timestamp
@@ -73,8 +76,8 @@ def dateFilters(filterusername: list) -> list:
     # Define all filters in a data structure for a clean, data-driven approach
     filters_to_apply = [
         # (setting_key, model_attribute, operator, needs_arrow_parsing)
-        ("last_seen_after", "final_last_seen", operator.ge, False),
-        ("last_seen_before", "final_last_seen", operator.le, False),
+        ("last_seen_after", "last_seen", operator.ge, True),
+        ("last_seen_before", "last_seen", operator.le, True),
         ("subscribed_after", "subscribed", operator.ge, True),
         ("subscribed_before", "subscribed", operator.le, True),
         ("expired_after", "expired", operator.ge, True),
