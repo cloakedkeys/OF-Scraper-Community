@@ -316,3 +316,13 @@ def test_table_columns_follow_the_export(run_db):
     header = next(line for line in table.splitlines() if "media_id" in line)
     columns = [cell.strip() for cell in re.split("[┃│]", header) if cell.strip()]
     assert columns == list(written[0])
+
+
+def test_blank_and_bool_ids_sort_as_missing_and_text():
+    from ofscraper.commands.db import _id_sort_key
+
+    # a blank ID is as missing as None; a bool isn't a numeric ID
+    assert _id_sort_key("") == _id_sort_key(None) == (2, "")
+    assert _id_sort_key("  ") == (2, "")
+    assert _id_sort_key(True)[0] == 1
+    assert sorted([None, "", "abc", 12, "3"], key=_id_sort_key) == ["3", 12, "abc", None, ""]

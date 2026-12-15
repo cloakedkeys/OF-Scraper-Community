@@ -36,9 +36,10 @@ from ofscraper.utils.logs.other import add_other_handler
 
 def _id_sort_key(value):
     """Order numeric IDs by value, profile hashes by text, then missing IDs."""
-    if value is None:
+    if value is None or str(value).strip() == "":
         return (2, "")
-    if isinstance(value, int) or str(value).isdecimal():
+    # a bool is an int to Python, not an ID
+    if (isinstance(value, int) and not isinstance(value, bool)) or str(value).isdecimal():
         return (0, int(value))
     return (1, str(value))
 
