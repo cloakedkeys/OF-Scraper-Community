@@ -631,6 +631,47 @@ def _run_cleanup(monkeypatch, root):
     paths.temp_cleanup()
 
 
+def test_cleanup_does_not_collapse_a_missing_folder(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    marker = project / "temp_unrelated"
+    marker.touch()
+
+    _run_cleanup(monkeypatch, project / "missing" / "..")
+
+    assert marker.exists()
+
+
+def test_cleanup_skips_ancestors_of_working_directory(monkeypatch, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    marker = tmp_path / "unrelated.part"
+    marker.touch()
+
+    _run_cleanup(monkeypatch, "..")
+
+    assert marker.exists()
+
+
+def test_cleanup_skips_aliased_home_and_its_parents(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(home, target_is_directory=True)
+    except OSError:
+        pytest.skip("Directory symlinks unavailable")
+    monkeypatch.setenv("HOME", str(alias))
+    monkeypatch.setenv("USERPROFILE", str(alias))
+    marker = home / "unrelated.part"
+    marker.touch()
+
+    for root in (home, alias, tmp_path):
+        _run_cleanup(monkeypatch, root)
+        assert marker.exists()
+
+
 def test_removes_temp_prefixed_files(monkeypatch, tmp_path):
     sub = tmp_path / "creator" / "Videos"
     sub.mkdir(parents=True)

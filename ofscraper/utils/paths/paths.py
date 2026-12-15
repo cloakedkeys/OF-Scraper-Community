@@ -30,8 +30,15 @@ def temp_cleanup():
         root = data.get_TempDir()
         if not root or not str(root).strip():
             return
-        root = pathlib.Path(root).resolve()
-        if root == root.parent or root in (pathlib.Path.cwd(), pathlib.Path.home()):
+        try:
+            # A missing component before ".." must not broaden the scan.
+            root = pathlib.Path(root).resolve(strict=True)
+            protected = (pathlib.Path.cwd().resolve(), pathlib.Path.home().resolve())
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return
+        if not root.is_dir() or root == root.parent:
+            return
+        if any(path.is_relative_to(root) for path in protected):
             return
         for folder in root.glob("**/.*.part.segments"):
             if folder.is_dir():
