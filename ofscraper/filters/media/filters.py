@@ -16,7 +16,6 @@ from ofscraper.db.operations_.media import (
     get_media_ids_downloaded_model_sync,
     get_media_post_ids_downloaded,
 )
-from ofscraper.filters.media.identity import download_key
 from ofscraper.scripts.skip_download_script import retry_permanent_skips
 from ofscraper.utils.args.accessors.areas import get_download_area
 
@@ -41,6 +40,11 @@ def is_purchased_copy(item):
     return str(item.responsetype).lower() == "paid" and not getattr(
         item.post, "found_outside_purchased", False
     )
+
+
+def download_key(media_id, post_id, *, per_post):
+    """The identity repeat scans and the download queue share for one media."""
+    return (media_id, post_id) if per_post else media_id
 
 
 def media_key(item):

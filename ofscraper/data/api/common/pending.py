@@ -14,7 +14,7 @@ from ofscraper.db.operations_.media import (
     get_model_media_status,
 )
 from ofscraper.db.operations_.posts import get_deleted_post_ids
-from ofscraper.filters.media.identity import download_key
+from ofscraper.filters.media.filters import download_key
 
 
 def _media_type(value):
@@ -30,7 +30,10 @@ async def missing_rows(rows, deleted, get_downloaded, model_id, username):
     if not settings.allow_dupes():
         downloaded = await get_downloaded(model_id=model_id, username=username)
     types = settings.get_settings().mediatypes or ["Videos", "Audios", "Images"]
-    active = {_media_type(t) for t in types}
+    if isinstance(types, str):
+        # as a config file or the environment may give them
+        types = types.split(",")
+    active = {_media_type(str(t).strip()) for t in types}
     return [
         row for row in rows
         if row.get("downloaded") != 1
