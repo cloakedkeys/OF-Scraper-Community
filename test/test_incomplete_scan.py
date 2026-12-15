@@ -435,3 +435,28 @@ def test_messages_stalled_page_preserves_earliest_start(
     write.set_after_checks(MODEL_ID, messages.API)
     assert incomplete.start_scan(MODEL_ID, messages.API, 2001) == AFTER
     assert not client.pages
+
+
+def test_a_later_chunk_whose_last_message_has_no_id_stops_instead_of_restarting(monkeypatch, cache):
+    setup_area(monkeypatch, "messages")
+    urls = []
+    client = FakeClient([{"list": [item(2001), {"id": None, "createdAt": 2000}], "hasMore": True}, page([3000])])
+    real = client.requests_async
+
+    def record(url, **kwargs):
+        urls.append(url)
+        return real(url, **kwargs)
+
+    client.requests_async = record
+
+    async def go():
+        return [
+            batch
+            async for batch in messages.scrape_messages(
+                client, MODEL_ID, "a creator", message_id=2500, is_last_chunk=True
+            )
+        ]
+
+    asyncio.run(go())
+    # the newest messages aren't fetched again from the start
+    assert len(urls) == 1

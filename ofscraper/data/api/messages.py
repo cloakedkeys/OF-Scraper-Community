@@ -323,7 +323,10 @@ async def scrape_messages(
                     break
 
                 current_message_id = batch[-1].get("id")
-                if has_more and str(current_message_id) in seen_cursors:
+                # no ID would restart from the newest messages
+                if has_more and (
+                    current_message_id is None or str(current_message_id) in seen_cursors
+                ):
                     incomplete.mark_incomplete(model_id, API, "page cursor did not advance")
                     # The page collector keeps only new IDs.
                     yield batch
