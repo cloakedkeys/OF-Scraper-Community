@@ -531,6 +531,57 @@ def test_inspect_stays_on_posts_when_media_filter_is_invalid(table_env):
     _drive(rows, steps, post_rows=[dict(row, new_media=1) for row in rows])
 
 
+def test_an_impossible_date_gets_a_plain_message(table_env):
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        app.query_one("#minDate").value = "2025.13.45"
+        assert not app.filter_table()
+        assert "YYYY-MM-DD" in notices[-1]
+        assert "month must be" not in notices[-1]
+
+    _drive([_row(1)], steps)
+
+
+@pytest.mark.parametrize("button,sidebar_id,bound", [
+    ("#filter", "#options_sidebar", "#minDate"),
+    ("#post_filter", "#post_options_sidebar", "#post_post_date_minDate"),
+])
+def test_a_failed_filter_keeps_its_sidebar_open(table_env, button, sidebar_id, bound):
+    async def steps(app, pilot):
+        app.notify = lambda *a, **k: None
+        if button == "#post_filter":
+            assert await pilot.click("#post_tab")
+        sidebar = app.query_one(sidebar_id)
+        sidebar.toggle_hidden()
+        assert not sidebar.has_class("-hidden")
+        app.query_one(bound).value = "2025-1"
+        app.on_button_pressed(SimpleNamespace(button=app.query_one(button)))
+        await pilot.pause()
+        # the broken bound stays in view
+        assert not sidebar.has_class("-hidden")
+
+    _drive([_row(1)], steps, post_rows=[_row(1, new_media=1)])
+
+
+def test_a_new_media_sort_reorders_under_the_table_lock(table_env, monkeypatch):
+    import ofscraper.classes.table.app as table_app
+
+    async def steps(app, pilot):
+        held = []
+        real = table_app.filters.in_table_order
+
+        def order(*args):
+            held.append(table_app.mutex.locked())
+            return real(*args)
+
+        monkeypatch.setattr(table_app.filters, "in_table_order", order)
+        app.update_table_sort("number")
+        assert held == [True]
+
+    _drive([_row(1), _row(2)], steps)
+
+
 def test_filtering_media_does_not_leave_posts(table_env):
     async def steps(app, pilot):
         assert await pilot.click("#post_tab")

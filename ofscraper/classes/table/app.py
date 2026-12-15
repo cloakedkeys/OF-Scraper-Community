@@ -255,14 +255,17 @@ class InputApp(App):
         elif btn_id in ["filter", "filter2"]:
             sidebar = self.query_one("#options_sidebar")
             sidebar.toggle_hidden()
+            # a filter that failed stays in view to be fixed
+            if not self.filter_table() and sidebar.has_class("-hidden"):
+                sidebar.toggle_hidden()
             self.focus_table_if_hidden_in(sidebar)
-            self.filter_table()
             self.update_toggle_labels()
         elif btn_id in ["post_filter", "post_filter2"]:
             sidebar = self.query_one("#post_options_sidebar")
             sidebar.toggle_hidden()
+            if not self.filter_post_table() and sidebar.has_class("-hidden"):
+                sidebar.toggle_hidden()
             self.focus_table_if_hidden_in(sidebar)
-            self.filter_post_table()
             self.update_toggle_labels()
 
         # Pagination Logic
@@ -868,7 +871,10 @@ class InputApp(App):
             return
         self.set_sort(key)
         if active_tab == "media_table_page":
-            self._filtered_rows = filters.in_table_order(self.table_data, self._filtered_rows)
+            with mutex:
+                self._filtered_rows = filters.in_table_order(
+                    self.table_data, self._filtered_rows
+                )
             self._insert_visible_table(self.query_one("#media_table"))
             self.set_page()
         elif active_tab == "cart_page":
@@ -1000,14 +1006,13 @@ class InputApp(App):
         except Exception:
             return
         post_id = self.query_one("#post_id_input", Input)
-        username = self.query_one("#username", Input)
-        previous = post_id.value, username.value
+        previous = post_id.value
         prow = next((r for r in self.post_data if str(r["index"]) == str(key)), None)
         if not prow:
             return
         self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         if not self.filter_table():
-            post_id.value, username.value = previous
+            post_id.value = previous
             return
         self.query_one(ContentSwitcher).current = "media_table_page"
         self.set_active_tab("table")
@@ -1050,12 +1055,13 @@ class InputApp(App):
             return False
         return True
 
-    def filter_post_table(self) -> None:
+    def filter_post_table(self) -> bool:
         if not self._post_filter_runner():
-            return
+            return False
         self.pagers["post"].page = 1
         self.set_post_page()
         self.update_post_search_info()
+        return True
 
     def reset_post_table(self) -> None:
         for wid in filters.POST_FILTER_IDS:

@@ -87,7 +87,11 @@ class DateField(Container):
             return None
         if not re.fullmatch(r"\d{4}([.-])\d{2}\1\d{2}", raw):
             raise ValueError("Expected YYYY-MM-DD or YYYY.MM.DD")
-        return arrow.get(raw).floor("day")
+        try:
+            return arrow.get(raw).floor("day")
+        except ValueError:
+            # e.g. month 13: Arrow's own message isn't meant for the user
+            raise ValueError(f"{raw} isn't a real date. Expected YYYY-MM-DD") from None
 
     def compare(self, value):
         min_id = "#minDate" if self.filter_name == "post_date" else f"#{self.filter_name}_minDate"
