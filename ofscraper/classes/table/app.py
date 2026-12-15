@@ -386,12 +386,10 @@ class InputApp(App):
         else:
             for col in POST_EXTRA_COLUMNS:
                 p_sel.select(col)
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _select_all_columns_ui(self) -> None:
         self.query_one("#media_columns_list", SelectionList).select_all()
         self.query_one("#post_columns_list", SelectionList).select_all()
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _reset_columns_ui(self) -> None:
         self.column_prefs.reset()
