@@ -528,6 +528,41 @@ def test_update_does_not_claim_another_posts_template_file(env, monkeypatch):
         assert rows(env)[1][2] == 0
 
 
+def test_update_keeps_this_posts_file_when_post_ids_are_text(env, monkeypatch):
+    # PostgreSQL returns medias.post_id as text
+    items = first_post_saved(env)
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    real = metadata_manager.get_media_post_files_downloaded
+
+    def as_text(**kwargs):
+        return {(m, str(p)): v for (m, p), v in real(**kwargs).items()}
+
+    monkeypatch.setattr(metadata_manager, "get_media_post_files_downloaded", as_text)
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[0], USERNAME, MODEL_ID, FakePlaceholder(env.out / "new.jpg"),
+    ))
+    assert rows(env)[0][2] == 1
+
+
+def test_update_keeps_a_recorded_file_that_another_post_also_records(env, monkeypatch):
+    items = first_post_saved(env)
+    asyncio.run(
+        mark_media_as_downloaded(
+            items[1], model_id=MODEL_ID, username=USERNAME, downloaded=True,
+            filename="caption.jpg", directory=str(env.out),
+        )
+    )
+    env.stub.metadata = "update"
+    env.stub.hash = False
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("shared"))
+    asyncio.run(metadata_manager.MetaDataManager()._change_metadata(
+        None, items[1], USERNAME, MODEL_ID, FakePlaceholder(env.out / "caption_7.jpg"),
+    ))
+    assert rows(env)[1][2] == 1
+
+
 @pytest.mark.parametrize("directory", [True, False])
 def test_update_needs_a_regular_file_at_the_full_path(env, monkeypatch, directory):
     items = first_post_saved(env)

@@ -68,8 +68,13 @@ class MetaDataManager:
             if settings.get_settings().metadata == "update":
                 planned = pathlib.Path(placeholderObj.trunicated_filepath)
                 candidate = recorded or planned
-                present = candidate.is_file() and not self._claimed_by_another_post(
-                    candidate, ele, model_id, username
+                # A file this row recorded as downloaded is its own. Any other
+                # file can belong to another post.
+                present = candidate.is_file() and (
+                    (recorded is not None and bool(prevData.get("downloaded")))
+                    or not await self._claimed_by_another_post(
+                        candidate, ele, model_id, username
+                    )
                 )
                 await mark_media_as_downloaded(
                     ele,
@@ -91,7 +96,7 @@ class MetaDataManager:
             downloaded = self._metadata_downloaded_helper(placeholderObj, prevData)
             await mark_media_as_downloaded(
                 ele,
-                filename=self._metadata_file_helper(placeholderObj, prevData),
+                filename=str(placeholderObj.trunicated_filename),
                 directory=str(placeholderObj.trunicated_filedir),
                 model_id=model_id,
                 username=username,
@@ -125,28 +130,32 @@ class MetaDataManager:
         return path if path.is_file() else None
 
     @staticmethod
-    def _claimed_by_another_post(path, ele, model_id, username):
+    async def _claimed_by_another_post(path, ele, model_id, username):
         if not settings.allow_dupes():
             return False
-        files = get_media_post_files_downloaded(
-            model_id=model_id, username=username, media_id=ele.id, read_only=True
+        files = await asyncio.to_thread(
+            get_media_post_files_downloaded,
+            model_id=model_id,
+            username=username,
+            media_id=ele.id,
+            read_only=True,
         )
         for (_, post_id), (directory, filename) in (files or {}).items():
-            if post_id == ele.post_id or not filename:
+            # PostgreSQL returns post_id as text
+            if str(post_id) == str(ele.post_id) or not filename:
                 continue
             other = pathlib.Path(directory or "", filename)
-            if other.is_file() and path.samefile(other):
-                return True
+            try:
+                if other.is_file() and path.samefile(other):
+                    return True
+            except OSError:
+                continue
         return False
 
     def _metadata_downloaded_helper(self, placeholderObj, prevData):
         if settings.get_settings().metadata == "check":
             return prevData.get("downloaded")
         return 1
-
-    def _metadata_file_helper(self, placeholderObj, prevData):
-        recorded = self._metadata_recorded_file(prevData)
-        return recorded.name if recorded else str(placeholderObj.trunicated_filename)
 
     def _metadata_hash_helper(self, placeholderObj, prevData, ele):
         if not settings.get_settings().hash:
