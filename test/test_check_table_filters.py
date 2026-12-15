@@ -605,6 +605,19 @@ def test_fractional_lengths_above_maximum_are_excluded(table_env):
     _drive(rows, steps, post_rows=[], size=(250, 60))
 
 
+def test_disabled_cache_does_not_claim_columns_were_saved(table_env, monkeypatch):
+    # table_env stubs cache reads. The cache writer is real.
+    monkeypatch.setattr(table_app.settings, "get_settings", lambda: _Settings(cached_disabled=True))
+
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        app._save_columns_as_default()
+        assert "Column visibility saved as default" not in notices
+
+    _drive([_row(1)], steps)
+
+
 def test_fractional_length_fills_integer_inputs(table_env):
     async def steps(app, pilot, field):
         field.update_table_val("0:01:30.900000")
