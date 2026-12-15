@@ -183,3 +183,43 @@ def test_existing_database_still_gets_the_periodic_backup(model_db):
     call(operations.table_init_create, model_id=MODEL_ID, username=USERNAME)
 
     assert backups(model_db) == ["user_data_copy_1.db"]
+
+
+def test_backup_and_restore_include_committed_wal_changes(model_db):
+    import sqlite3
+    from contextlib import closing
+
+    from ofscraper.db import backup
+
+    older_layout(model_db)
+    with closing(sqlite3.connect(model_db)) as writer:
+        assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        writer.execute("CREATE TABLE markers (n INTEGER)")
+        writer.execute("INSERT INTO markers VALUES (1)")
+        writer.commit()
+        transition_copy = backup.create_backup_transition(MODEL_ID, USERNAME)
+        periodic_copy = backup.create_backup(MODEL_ID, USERNAME, backup="periodic.db")
+        for path in transition_copy, periodic_copy:
+            with closing(sqlite3.connect(path)) as reader:
+                assert reader.execute("SELECT n FROM markers").fetchall() == [(1,)]
+
+        writer.execute("INSERT INTO markers VALUES (2)")
+        writer.commit()
+        backup.restore_backup_transition(transition_copy, MODEL_ID, USERNAME)
+        assert writer.execute("SELECT n FROM markers").fetchall() == [(1,)]
+
+
+def test_backup_failure_preserves_previous_copy(model_db):
+    import sqlite3
+
+    from ofscraper.db import backup
+
+    older_layout(model_db)
+    copy = backup.create_backup(MODEL_ID, USERNAME, backup="previous.db")
+    original = copy.read_bytes()
+    model_db.write_bytes(b"invalid database")
+
+    with pytest.raises(sqlite3.DatabaseError):
+        backup.create_backup(MODEL_ID, USERNAME, backup=copy.name)
+    assert copy.read_bytes() == original
+    assert backups(model_db) == [copy.name]
