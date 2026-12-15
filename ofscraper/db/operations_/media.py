@@ -483,12 +483,10 @@ def mark_media_as_downloaded(
         update_media_table_download_helper(
             media,
             model_id,
+            curr,
             filename=filename,
             directory=directory,
-            username=username,
             hashdata=hashdata,
-            conn=conn,
-            curr=curr,
             downloaded=downloaded,
             size=size,
             skip_permanent=skip_permanent,
@@ -768,16 +766,16 @@ def get_model_media_status(model_id=None, username=None, conn=None, **kwargs) ->
 def update_media_table_download_helper(
     media,
     model_id,
+    curr,
+    *,
     filename=None,
     directory=None,
     hashdata=None,
-    conn=None,
     downloaded=None,
-    curr=None,
     size=None,
     skip_permanent=None,
-    **kwargs,
-) -> list:
+) -> None:
+    """Record the download fields on ``curr``; the caller commits."""
     filename = str(filename) if filename else None
     directory = str(directory) if directory else None
     insertData = [
