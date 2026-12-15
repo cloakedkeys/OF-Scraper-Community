@@ -1084,22 +1084,29 @@ class InputApp(App):
     def _refresh_post_results(self) -> None:
         table = self.post_table
         cursor, offset = table.cursor_coordinate, table.scroll_offset
-        selected = table.coordinate_to_cell_key(cursor).row_key.value if table.row_count else None
+        try:
+            selected = table.coordinate_to_cell_key(cursor).row_key.value if table.row_count else None
+        except Exception:
+            selected = None
         editing = self.query_one("#post_options_sidebar").has_class("-show")
         with mutex:
             self.sync_post_cart_states()
             self._sort_posts()
-            if editing:
-                # Keep the last applied results while the sidebar contains a draft.
-                visible = {row["index"] for row in self._filtered_post_rows}
-                self._filtered_post_rows = [row for row in self.post_data if row["index"] in visible]
+            # The last applied results, in the new order: kept while the
+            # sidebar holds a draft or an applied filter no longer parses
+            self._filtered_post_rows = filters.in_table_order(
+                self.post_data, self._filtered_post_rows
+            )
         if not editing:
-            self._post_filter_runner()
+            # Quietly: a background refresh can run many times, and the
+            # filter's own Apply already said what was wrong
+            self._post_filter_runner(notify=False)
+        pager = self.pagers["post"]
+        prev_page = pager.page
         row_index = None
         if selected is not None and self._filtered_post_rows:
             # Follow the same post through sorting and filtering. If it left
             # the results, keep its position, clamped to the last result.
-            pager = self.pagers["post"]
             size = self._per_page("post") or AMOUNT_PER_PAGE
             previous = (pager.page - 1) * (pager.shown_per_page or size) + cursor.row
             position = next(
@@ -1111,7 +1118,7 @@ class InputApp(App):
         self.set_post_page()
         if row_index is not None and table.row_count:
             table.move_cursor(row=row_index, column=cursor.column)
-            if row_index == cursor.row:
+            if row_index == cursor.row and pager.page == prev_page:
                 table.scroll_to(*offset, animate=False)
         self.update_post_search_info()
 
@@ -1136,12 +1143,13 @@ class InputApp(App):
         self.set_post_page()
         self.update_post_search_info()
 
-    def _post_filter_runner(self) -> bool:
+    def _post_filter_runner(self, notify=True) -> bool:
         try:
             with mutex:
                 self._filtered_post_rows = filters.filter_post_rows(self.post_data, self.query_one)
         except filters.InvalidFilter as exc:
-            self.notify(f"{exc} Keeping previous results.", severity="warning")
+            if notify:
+                self.notify(f"{exc} Keeping previous results.", severity="warning")
             return False
         return True
 

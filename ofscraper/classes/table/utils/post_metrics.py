@@ -75,9 +75,20 @@ def _viewable(media) -> bool:
 
 
 def build_post_centric_rows(
-    posts: list, username: str, model_id: int, start_index: int = 1, *, downloaded_copies=None
+    posts: list,
+    username: str,
+    model_id: int,
+    start_index: int = 1,
+    *,
+    downloaded_copies=None,
+    per_post: bool = False,
 ) -> list[dict]:
-    """Aggregate Post objects into post-centric rows with All vs. New media economics."""
+    """Aggregate Post objects into post-centric rows with All vs. New media economics.
+
+    downloaded_copies is the check table's {(media_id, post_id): ...} of
+    downloaded media, read once for both tables. per_post (--allow-dupes)
+    counts a media as new in each unlocked post that hasn't saved its own copy.
+    """
     if downloaded_copies is not None:
         downloaded_ids = {mid for mid, _ in downloaded_copies}
     else:
@@ -130,14 +141,14 @@ def build_post_centric_rows(
         # 2. Deduplicated New-Media Metrics
         # --allow-dupes requests a separate file per unlocked post. For a
         # locked bundle, owned or viewable media still adds no purchase value.
-        per_post = is_unlocked and downloaded_copies is not None
+        own_copies = is_unlocked and per_post and downloaded_copies is not None
         owned_pool = downloaded_ids if is_unlocked else unlocked_or_free_ids
         # Keep only the metadata needed to update New figures on completion.
         new_items = {}
         for m in all_items:
             if m.id is None or m.id in new_items:
                 continue
-            owned = (m.id, post.id) in downloaded_copies if per_post else m.id in owned_pool
+            owned = (m.id, post.id) in downloaded_copies if own_copies else m.id in owned_pool
             if owned:
                 continue
             kind = (m.mediatype or "").lower()
@@ -176,7 +187,7 @@ def build_post_centric_rows(
             "text": post.db_sanitized_text or "",
             "_mediatypes": present_types,
             "_new_items": new_items,
-            "_per_post": per_post,
+            "_per_post": own_copies,
             "_sort_total_cost": price,
             "_sort_video_length": total_vid_sec,
             "_sort_audio_length": total_aud_sec,

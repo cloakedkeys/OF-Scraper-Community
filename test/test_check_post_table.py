@@ -361,6 +361,91 @@ def test_background_completion_follows_a_post_across_pages(stub_env, monkeypatch
     asyncio.run(drive())
 
 
+def test_post_rows_reuse_the_check_tables_downloaded_rows(monkeypatch):
+    def query(**kw):
+        raise AssertionError("downloaded media were already read")
+
+    monkeypatch.setattr(post_metrics, "get_media_ids_downloaded_model_sync", query)
+    posts = [_post_obj(1, 0, 1, [_media_obj(7, 1, "images"), _media_obj(8, 1, "images")])]
+    (row,) = post_metrics.build_post_centric_rows(
+        posts, "creator_a", 1, downloaded_copies={(7, 99): ("dir", "f.jpg")}
+    )
+    # the default mode counts a media once, whichever post saved it
+    assert row["new_media"] == 1 and not row["_per_post"]
+    (row,) = post_metrics.build_post_centric_rows(
+        posts, "creator_a", 1, downloaded_copies={(7, 99): ("dir", "f.jpg")}, per_post=True
+    )
+    assert row["new_media"] == 2 and row["_per_post"]
+
+
+def test_a_refresh_that_changes_page_does_not_restore_the_old_scroll(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 5)
+        async with app.run_test(size=(200, 50)) as pilot:
+            await pilot.click("#post_tab")
+            app.query_one("#post_per_page_input").value = "2"
+            app.query_one("#post_min_new_media_input").value = "1"
+            app.filter_post_table()
+            app.handle_pagination("post", "post_next")
+            table = app.post_table
+            table.move_cursor(row=1, column=1)
+            scrolled = []
+            monkeypatch.setattr(table, "scroll_to", lambda *a, **k: scrolled.append(a))
+            app.table_data[1]["download_cart"] = "[downloading]"
+            # posts 1 and 2 leave the results together: post 4 moves from row 1
+            # of page 2 to row 1 of page 1, a page with another scroll position
+            app.update_cell_state("1", "[downloaded]")
+            app.update_cell_state("2", "[downloaded]")
+            await pilot.pause()
+            assert app.pagers["post"].page == 1
+            assert table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value == "4"
+            assert scrolled == []
+
+    asyncio.run(drive())
+
+
+def test_a_refresh_survives_an_unreadable_cursor(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 2)
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+
+            real = app.post_table.coordinate_to_cell_key
+            calls = []
+
+            def broken(*a):
+                # the refresh's own read fails; Textual's redraw reads still work
+                calls.append(a)
+                if len(calls) == 1:
+                    raise KeyError("row went away")
+                return real(*a)
+
+            monkeypatch.setattr(app.post_table, "coordinate_to_cell_key", broken)
+            app._refresh_post_results()
+            assert app.post_data[0]["new_media"] == 1
+
+    asyncio.run(drive())
+
+
+def test_background_refreshes_do_not_repeat_a_filter_warning(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 3)
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+            notices = []
+            app.notify = lambda msg, **kw: notices.append(msg)
+            # left in the closed sidebar, not applied
+            app.query_one("#post_min_new_media_input").value = "x"
+            app.update_cell_state("1", "[downloaded]")
+            await pilot.pause()
+            app.update_cell_state("2", "[downloaded]")
+            await pilot.pause()
+            assert notices == []
+            assert app.post_table.row_count == 3
+
+    asyncio.run(drive())
+
+
 def test_applying_columns_refreshes_hidden_post_results(stub_env, monkeypatch):
     async def drive():
         app = _posts_app(monkeypatch, 2)
