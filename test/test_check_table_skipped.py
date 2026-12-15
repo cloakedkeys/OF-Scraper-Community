@@ -43,6 +43,9 @@ class _Cell:
 
 
 class _FakeTable:
+    # both columns shown
+    ordered_columns_keys = ["download_cart", "downloaded"]
+
     def __init__(self):
         self.cells = {}
 
@@ -55,6 +58,8 @@ class _FakeApp:
     behind them."""
 
     update_cell_state = table_app.InputApp.update_cell_state
+    _draw_result = table_app.InputApp._draw_result
+    _thread_id = threading.get_ident()
     update_search_info = table_app.InputApp.update_search_info
     _filter_runner = table_app.InputApp._filter_runner
     action_select_all_undownloaded = table_app.InputApp.action_select_all_undownloaded
@@ -67,6 +72,7 @@ class _FakeApp:
         table_app.InputApp.action_select_unique_all_filtered
     )
     on_data_table_cell_selected = table_app.InputApp.on_data_table_cell_selected
+    is_running = False
     add_to_row_queue = table_app.InputApp.add_to_row_queue
     _per_page = table_app.InputApp._per_page
     _active_page = table_app.InputApp._active_page
