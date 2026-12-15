@@ -152,7 +152,8 @@ class DBManager:
             medias = [media for media in medias if not media["downloaded"]]
 
         download_type = getattr(args, "download_type", None)
-        if download_type is not None:
+        # only the two types --protected-only and --normal-only give
+        if download_type in ("protected", "normal"):
             # A missing link cannot establish either type for a filtered write.
             protected = download_type == "protected"
             medias = [
