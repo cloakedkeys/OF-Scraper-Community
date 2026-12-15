@@ -150,6 +150,14 @@ def test_check_sort_options_set_initial_view(table_env, monkeypatch):
 
     async def steps(app, pilot):
         assert (app.media_sort.key, app.media_sort.reverse) == ("price", True)
+        assert [row.key.value for row in app.table.ordered_rows] == ["2", "1"]
+        assert app.table.columns["price"].label.plain.strip() == "Price ▼"
+
+        app.query_one("#clear_filters").press()
+        await pilot.pause()
+        assert [row.key.value for row in app.table.ordered_rows] == ["1", "2"]
+        assert app.table.columns["number"].label.plain.strip() == "Number ▲"
+        assert app.table.columns["price"].label.plain.strip() == "Price"
 
     _drive([_row(1, price="1.00"), _row(2, price="2.00")], steps)
 

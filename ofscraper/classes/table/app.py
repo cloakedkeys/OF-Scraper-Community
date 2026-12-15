@@ -853,6 +853,8 @@ class InputApp(App):
     def reset_table(self):
         self.reset_all_inputs()
         self.reset_sort()
+        self._insert_visible_table()
+        self.init_cart_table()
         self.set_filtered_rows()
         self.pagers["main"].page = 1
         self.set_page()
