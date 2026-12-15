@@ -1,5 +1,6 @@
 """Config and sort prompts: what they offer as defaults and what they save (#860)."""
 
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -137,3 +138,48 @@ def test_update_config_full_before_any_read(monkeypatch):
 
     assert config_.update_config_full({"a": 1}, {"a": 2}) == {"a": 2}
     assert config_.config == {"a": 2}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_new_config_follows_the_umask(monkeypatch, tmp_path):
+    import os
+
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    previous = os.umask(0o022)
+    try:
+        config_file.make_config()
+    finally:
+        os.umask(previous)
+    # health and Docker checks may read it as another user
+    assert path.stat().st_mode & 0o777 == 0o644
+
+
+def test_config_is_synced_and_retries_a_busy_replace(monkeypatch, tmp_path):
+    import os
+
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+    synced, attempts = [], []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd):
+        synced.append(fd)
+        real_fsync(fd)
+
+    def replace(src, dst):
+        # a reader holding the file open on Windows
+        attempts.append(src)
+        if len(attempts) < 3:
+            raise PermissionError("in use")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    config_file.write_config({"main_profile": "other_profile"})
+    assert synced and len(attempts) == 3
+    assert '"other_profile"' in path.read_text(encoding="utf-8")
+    assert list(tmp_path.iterdir()) == [path]

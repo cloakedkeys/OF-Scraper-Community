@@ -3,8 +3,9 @@ import logging
 import os
 import pathlib
 import re
+import secrets
 import stat
-import tempfile
+import time
 
 from humanfriendly import InvalidSize, parse_size
 
@@ -108,12 +109,16 @@ def write_config(updated_config):
     text = json.dumps(updated_config, indent=4)
     path = pathlib.Path(common_paths.get_config_path()).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Keep the previous config intact until a complete sibling is ready.
-    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
-    temporary = pathlib.Path(stream.name)
+    # Keep the previous config intact until a complete sibling is ready. A new
+    # file gets the usual mode (0666 less the umask), so health checks running
+    # as another user can read it.
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
-        with stream:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
         if path.exists():
             # Replacement only checks the directory's permissions. Require
             # write access to the old file too, without truncating it.
@@ -122,9 +127,21 @@ def write_config(updated_config):
                 temporary.chmod(stat.S_IMODE(os.fstat(fd).st_mode))
             finally:
                 os.close(fd)
-        os.replace(temporary, path)
+        _replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _replace(source, target):
+    # On Windows a reader can hold the file open for a moment
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.01 * (attempt + 1))
 
 
 # where database_url has been written: its older top-level name, then its own
