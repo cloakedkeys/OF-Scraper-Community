@@ -115,7 +115,13 @@ def write_config(updated_config):
         with stream:
             stream.write(text)
         if path.exists():
-            temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+            # Replacement only checks the directory's permissions. Require
+            # write access to the old file too, without truncating it.
+            fd = os.open(path, os.O_WRONLY)
+            try:
+                temporary.chmod(stat.S_IMODE(os.fstat(fd).st_mode))
+            finally:
+                os.close(fd)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)

@@ -90,6 +90,27 @@ def test_config_serialization_failure_preserves_file(monkeypatch, tmp_path):
         config_file.write_config({"invalid": object()})
     assert path.read_bytes() == before
 
+
+def test_read_only_config_cannot_be_replaced(monkeypatch, tmp_path):
+    import os
+
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+    before = path.read_bytes()
+    path.chmod(0o444)
+    try:
+        if os.access(path, os.W_OK):
+            pytest.skip("Current user can write to read-only files")
+        with pytest.raises(PermissionError):
+            config_file.write_config({"main_profile": "new_profile"})
+        assert path.read_bytes() == before
+        assert list(tmp_path.iterdir()) == [path]
+    finally:
+        path.chmod(0o600)
+
+
 def test_failed_replace_preserves_config(monkeypatch, tmp_path):
     import os
 
