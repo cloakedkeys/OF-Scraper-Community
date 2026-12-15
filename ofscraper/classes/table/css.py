@@ -259,6 +259,11 @@ CSS = (
         margin: 0;
     }
 
+    /* the rule above is more specific than .page_btn */
+    Screen.-compact .page_btn {
+        min-width: 3;
+    }
+
     #post_id, #media_id, #post_post_id, #post_min_new_media {
         column-span: 2;
     }

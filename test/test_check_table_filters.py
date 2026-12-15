@@ -88,6 +88,15 @@ def test_media_table_has_room_for_one_row(table_env, size):
     _drive([_row(i) for i in range(100)], steps, size=size)
 
 
+def test_compact_page_buttons_keep_their_narrow_width(table_env):
+    async def steps(app, pilot):
+        assert app.screen.has_class("-compact")
+        widths = {btn.styles.min_width.value for btn in app.query(".page_btn")}
+        assert widths == {3}
+
+    _drive([_row(i) for i in range(100)], steps, size=(80, 24))
+
+
 @pytest.mark.usefixtures("table_env")
 def test_username_cell_semicolon_copies_to_filter():
     async def steps(app, pilot):
