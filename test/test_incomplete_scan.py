@@ -330,8 +330,8 @@ def _undated_scans():
 def test_run_whose_undated_scan_fails_exits_partial(monkeypatch, cache, area, failure):
     import ofscraper.main.close.exit_status as exit_status
     import ofscraper.main.open.run as run
-    from ofscraper.data.api import labels, paid
     import ofscraper.utils.live.updater as progress_utils
+    from ofscraper.data.api import labels, paid
 
     fetch, pages_before = _undated_scans()[area]
     monkeypatch.setattr(
@@ -422,3 +422,16 @@ def test_area_saves_fetched_messages_and_keeps_rescan(monkeypatch, cache, explic
     assert sorted(p.id for p in posts) == [2001, 2002]
     saved.assert_awaited_once()
     assert cache.get(incomplete._cache_key(MODEL_ID, messages.API)) == AFTER
+
+
+@pytest.mark.parametrize("second", [[], [2001], [2002, 2001]])
+def test_messages_stalled_page_preserves_earliest_start(
+    monkeypatch, cache, explicit_after, second
+):
+    entry = setup_area(monkeypatch, "messages")
+    client = FakeClient([page([2001]), page(second)])
+    found = scan(entry, client)
+    assert ids(found) == sorted({2001, *second})
+    write.set_after_checks(MODEL_ID, messages.API)
+    assert incomplete.start_scan(MODEL_ID, messages.API, 2001) == AFTER
+    assert not client.pages
