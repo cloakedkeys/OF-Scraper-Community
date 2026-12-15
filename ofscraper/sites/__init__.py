@@ -54,12 +54,16 @@ class AmbiguousDatabaseSite(ValueError):
 
 def database_site(recorded, creator_ids):
     """Use the recorded site, or recognize legacy Fansly files by their long IDs."""
-    if recorded:
-        return str(recorded).strip().lower()
-    # Fansly IDs have 18 digits. OnlyFans IDs are much shorter.
+    flag = str(recorded or "").strip().lower()
+    if flag:
+        return flag
+    # Fansly IDs have 18 digits. OnlyFans IDs are much shorter. A null or
+    # blank ID says nothing about the site.
+    ids = (str(value).strip() for value in creator_ids if value is not None)
     inferred = {
-        FANSLY if str(value).isdecimal() and int(value) >= 10**15 else ONLYFANS
-        for value in creator_ids
+        FANSLY if value.isdecimal() and int(value) >= 10**15 else ONLYFANS
+        for value in ids
+        if value
     }
     if len(inferred) > 1:
         raise AmbiguousDatabaseSite(

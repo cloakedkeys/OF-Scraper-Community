@@ -271,3 +271,12 @@ def test_mixed_legacy_ids_need_a_site_flag(tmp_path):
     models, skipped = stash_sync.read_creators([FileRows(db)])
     assert not models
     assert "ambiguous" in skipped[0]["skipped"]
+
+
+def test_blank_site_flags_and_creator_ids_are_ignored():
+    from ofscraper import sites
+
+    # a whitespace flag is no flag; a null or blank ID says nothing about the site
+    assert sites.database_site("  ", [None, "", " ", 123]) == sites.ONLYFANS
+    assert sites.database_site(" Fansly ", []) == sites.FANSLY
+    assert sites.database_site(None, [None, 10**17]) == sites.FANSLY
