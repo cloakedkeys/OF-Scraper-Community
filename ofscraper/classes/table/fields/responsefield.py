@@ -12,6 +12,7 @@ RESPONSE_TYPES = (
     ("Stories", "stories"),
     ("Highlights", "highlights"),
     ("Messages", "message"),
+    ("Purchased", "purchased"),
 )
 
 
@@ -61,4 +62,5 @@ class ResponseField(SelectField):
         return aliases.get(normalized, normalized)
 
     def compare(self, value):
-        return self._normalize(value) in self.query_one(SelectionList).selected
+        selected = self.query_one(SelectionList).selected
+        return len(selected) == len(self._selections) or self._normalize(value) in selected
