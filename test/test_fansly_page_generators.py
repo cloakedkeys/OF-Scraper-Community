@@ -272,3 +272,27 @@ def test_the_purchase_list_is_still_one_call(fansly):
     assert [p["id"] for p in found] == OURS
     assert c.paths() == ["account/media/orders/"]
     assert fetches == []
+
+
+@pytest.mark.parametrize("area", ["posts", "messages"])
+@pytest.mark.parametrize("limit", [1, 3])
+def test_unfinished_pages_raise_before_the_caller_can_mark_a_full_scan(
+    monkeypatch, fansly, area, limit
+):
+    monkeypatch.setattr(api, "MAX_PAGES", limit)
+    repeated = message(900) if area == "messages" else {
+        "id": "900", "accountId": str(CREATOR_ID), "createdAt": BASE_TIME,
+    }
+    server = FakeSession(lambda *_: envelope({area: [repeated]}))
+    if area == "posts":
+        generator = api.timeline_pages(server, CREATOR_ID)
+    else:
+        generator = api.messages_pages(server, GROUP_ID)
+
+    async def consume():
+        async for _ in generator:
+            pass
+
+    with pytest.raises(RuntimeError, match="page limit|cursor"):
+        asyncio.run(consume())
+    assert len(server.log) == min(limit, 2)
