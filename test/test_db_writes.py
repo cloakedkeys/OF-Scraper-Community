@@ -290,6 +290,45 @@ def test_a_row_another_run_saved_first_is_not_an_error(tmp_db, table):
     assert rows(tmp_db, table, ["post_id"]) == [(1,)]
 
 
+@pytest.mark.parametrize("where", ["read", "swap"])
+def test_upgrade_keeps_write_lock_through_schema_flag(tmp_path, monkeypatch, where):
+    db = tmp_path / "user_data.db"
+    async def upgrade(new=False):
+        if new:
+            await new_database(db)
+        await modify_tables(db_path=db, new_db=new)
+
+    asyncio.run(upgrade(new=True))
+    with contextlib.closing(sqlite3.connect(db)) as setup, setup:
+        setup.execute("DELETE FROM schema_flags WHERE flag_name='media_bool_changes'")
+        setup.execute("INSERT INTO medias(media_id, post_id, model_id) VALUES (1, 10, 11)")
+
+    insert_sql = "INSERT INTO medias(media_id, post_id, model_id) VALUES (2, 20, 11)"
+    name = "get_all_medias_transition" if where == "read" else "replace_media_table"
+    original = getattr(media, name)
+    attempts = []
+
+    async def try_another_writer(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        with contextlib.closing(sqlite3.connect(db, timeout=0)) as writer, writer:
+            try:
+                writer.execute(insert_sql)
+            except sqlite3.OperationalError as error:
+                assert error.sqlite_errorcode == sqlite3.SQLITE_BUSY
+                attempts.append("blocked")
+            else:
+                attempts.append("committed")
+        return result
+
+    monkeypatch.setattr(media, name, try_another_writer)
+    asyncio.run(upgrade())
+    assert attempts == ["blocked"]
+    with contextlib.closing(sqlite3.connect(db, timeout=0)) as writer, writer:
+        writer.execute(insert_sql)
+    assert rows(db, "medias", ["media_id"]) == [(1,), (2,)]
+    assert "media_bool_changes" in others.get_schema_changes(db_path=db)
+
+
 def test_model_id_rebuild_keeps_every_row_and_column(tmp_path):
     db = tmp_path / "user_data.db"
 

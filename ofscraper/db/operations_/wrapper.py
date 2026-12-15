@@ -5,6 +5,7 @@ import sqlite3
 import urllib.parse
 from collections import abc
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 
 import tenacity
 
@@ -350,9 +351,46 @@ def _refuse_conn(func, kwargs):
         )
 
 
+class _Upgrade:
+    """Give each migration step the same SQLite transaction.
+
+    Many of these operations also run independently and commit their own
+    work. During an upgrade only the outer transaction may commit.
+    """
+
+    def __init__(self, conn, path):
+        self.conn = conn
+        self.path = path
+
+    @property
+    def in_transaction(self):
+        return self.conn.in_transaction
+
+    def cursor(self):
+        return self.conn.cursor()
+
+    def rollback(self):
+        self.conn.rollback()
+
+    def commit(self):
+        pass
+
+
+_upgrade = ContextVar("sqlite_upgrade", default=None)
+
+
+def _active_upgrade(kwargs):
+    active = _upgrade.get()
+    if active is not None and _database_path(kwargs, False) != active.path:
+        raise RuntimeError("An upgrade cannot change databases mid-transaction")
+    return active
+
+
 def operation_wrapper_async(func: abc.Callable):
     async def inner(*args, **kwargs):
         _refuse_conn(func, kwargs)
+        if (active := _active_upgrade(kwargs)) is not None:
+            return func(*args, **kwargs, conn=active)
         loop = asyncio.get_event_loop()
         db_timeout = of_env.getattr("DATABASE_TIMEOUT")
         read_only = kwargs.get("read_only", False)
@@ -379,6 +417,8 @@ def operation_wrapper_async(func: abc.Callable):
 def operation_wrapper(func: abc.Callable):
     def inner(*args, **kwargs):
         _refuse_conn(func, kwargs)
+        if (active := _active_upgrade(kwargs)) is not None:
+            return func(*args, **kwargs, conn=active)
 
         @_retry
         def _db_work():
@@ -394,3 +434,24 @@ def operation_wrapper(func: abc.Callable):
         return _db_work()
 
     return inner
+
+
+@operation_wrapper_async
+def _upgrade_on_worker(steps, conn=None, **kwargs):
+    # Already on the database worker. Nested operations run here too, so
+    # another queued writer cannot get between the read and the table swap.
+    token = _upgrade.set(_Upgrade(conn, _database_path(kwargs, False)))
+    try:
+        with conn:
+            asyncio.run(steps())
+    finally:
+        _upgrade.reset(token)
+
+
+async def atomic_upgrade(steps, model_id, username, db_path):
+    """Run all schema and flag changes in one BEGIN IMMEDIATE transaction."""
+    path = _database_path(dict(model_id=model_id, username=username, db_path=db_path), False)
+    if _active_upgrade({"db_path": path}) is not None:
+        await steps()
+    else:
+        await _upgrade_on_worker(steps, db_path=path)
