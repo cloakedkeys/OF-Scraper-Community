@@ -292,6 +292,24 @@ def test_stopped_result_is_not_downloaded_or_retried(monkeypatch, batch):
     batch.refill.assert_not_called()
 
 
+def test_missing_queue_row_leaves_downloading_state(monkeypatch):
+    table = check.app
+    app = table.InputApp()
+    row = dict(index=1, downloaded=False, download_cart="[added]")
+    app.table_data = [row]
+    monkeypatch.setattr(table, "app", app, raising=False)
+    monkeypatch.setattr(table, "row_queue", queue.Queue())
+    table.row_queue.put(app.cart.take_for_download()[0])
+    monkeypatch.setattr(
+        check, "_get_data_from_row", Mock(side_effect=ValueError("missing"))
+    )
+    monkeypatch.setattr(check, "log", Mock())
+    monkeypatch.setattr(check, "final_action", Mock())
+    monkeypatch.setattr(check.manager, "Manager", Mock())
+    check._process_queued_rows()
+    assert row["download_cart"] in ("[failed]", "[added]")
+
+
 def test_stop_restores_unstarted_batch_rows_without_retry(monkeypatch, batch):
     from ofscraper.commands.scraper.actions.download import stop
     stop.clear()
