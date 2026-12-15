@@ -582,6 +582,17 @@ def advanced_config() -> dict:
             dynamic_choices.append(menu_name(rule))
     if dynamic_rule not in dynamic_choices:
         dynamic_choices.append(dynamic_rule)
+    hash_mode = data.get_hash()
+    hash_choices = [
+        Choice(True, "Hash Files and Remove Files"),
+        Choice(False, "Hash Files, but do not remove"),
+        Choice("off", "Don't Hash Files"),
+        Choice(None, "Use OFSC_HASHED_DEFAULT (don't hash if unset)"),
+    ]
+    # Keep legacy values like "false" or 1 selected. Both would otherwise
+    # become True on Enter (1 compares equal to True), enabling deletion.
+    if hash_mode is not None and not isinstance(hash_mode, bool) and hash_mode != "off":
+        hash_choices.append(Choice(hash_mode, "Keep the existing setting"))
     new_settings = promptClasses.batchConverter(
         *[
             {
@@ -698,12 +709,8 @@ If value is 'None' or '0' no logs will be touched
                 "type": "list",
                 "name": "remove_hash_match",
                 "message": "Remove Files by matching hashes",
-                "default": data.get_hash(),
-                "choices": [
-                    Choice(True, "Hash Files and Remove Files"),
-                    Choice(False, "Hash Files, but do not remove"),
-                    Choice(None, "Don't Hash Files"),
-                ],
+                "default": hash_mode,
+                "choices": hash_choices,
             },
             {
                 "type": "list",
