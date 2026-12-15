@@ -316,6 +316,18 @@ def test_a_name_with_the_post_id_is_that_posts_own_file(
     assert text_files(tmp_path) == {name: "new caption"}
 
 
+@pytest.mark.parametrize("field", ["{post_id}", "{postid}"])
+def test_two_long_captions_keep_distinct_files_after_shortening(naming, monkeypatch, tmp_path, field):
+    captions = ["x" * 280 + " first", "x" * 280 + " second"]
+    for _ in range(2):
+        for post_id, caption in enumerate(captions, 8):
+            _write_post_text(
+                naming, monkeypatch, "{text}-" + field + ".{ext}", caption, post_id,
+                "--text-type", "word", "--textlength", "2",
+            )
+        assert sorted(text_files(tmp_path).values()) == [text.file_text(c) for c in captions]
+
+
 @pytest.mark.parametrize("prefix", ["18", "2026-08", "80"])
 def test_a_number_that_only_contains_the_post_id_is_not_its_own(
     naming, monkeypatch, tmp_path, prefix

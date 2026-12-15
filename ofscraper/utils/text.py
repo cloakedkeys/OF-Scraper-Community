@@ -152,9 +152,13 @@ async def _write_text(ele):
             _older_file_text(new_ele.text),
             _run_together_text(new_ele.text),
         )
+        formats = placeholderObj.templates()[1:]
+        if getattr(placeholderObj, "filename_shortened", False):
+            # Shortening may have cut off the post ID. Only the folder
+            # template can still guarantee that the path belongs to this post.
+            formats = formats[:1]
         filepath = _own_path(
-            placeholderObj.filepath, new_ele, content, *older,
-            formats=placeholderObj.templates()[1:],
+            placeholderObj.filepath, new_ele, content, *older, formats=formats,
         )
 
         # A file at a name with {post_id} in it is kept as it is, even with

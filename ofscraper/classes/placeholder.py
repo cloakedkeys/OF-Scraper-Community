@@ -894,7 +894,9 @@ class Textholders(_ContentPlaceholder):
         dir = await self.getmediadir(create=create)
         file = await self.createfilename()
         script_name = await naming_script(dir, file, self._ele, self.templates()[1:])
-        self._filepath = final_path(script_name or pathlib.Path(dir, file))
+        path = pathlib.Path(script_name or pathlib.Path(dir, file))
+        self._filepath = final_path(path)
+        self.filename_shortened = path.name != self._filepath.name
         return self
 
     async def add_main_variables(self, ele, username, model_id):
