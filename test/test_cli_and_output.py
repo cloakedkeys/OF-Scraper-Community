@@ -642,6 +642,44 @@ def test_cleanup_does_not_collapse_a_missing_folder(monkeypatch, tmp_path):
     assert marker.exists()
 
 
+def test_cleanup_refuses_parent_traversal_before_resolution(monkeypatch, tmp_path):
+    # Windows can normalize the parent component even with strict resolution.
+    child = tmp_path / "downloads"
+    child.mkdir()
+    marker = tmp_path / "temp_unrelated"
+    marker.touch()
+
+    _run_cleanup(monkeypatch, child / "..")
+
+    assert marker.exists()
+
+
+def test_cleanup_preserves_system_temp_but_accepts_its_subfolders(monkeypatch, tmp_path):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    child = tmp_path / "downloads"
+    child.mkdir()
+    marker = tmp_path / "unrelated.part"
+    marker.touch()
+    own = child / "video.part"
+    own.touch()
+
+    _run_cleanup(monkeypatch, tmp_path)
+    assert marker.exists() and own.exists()
+    _run_cleanup(monkeypatch, child)
+    assert marker.exists() and not own.exists()
+
+
+def test_cleanup_never_scans_files_or_filesystem_roots(monkeypatch, tmp_path):
+    path = tmp_path / "file"
+    path.touch()
+    # Even a regression must not attempt a real scan of the filesystem.
+    monkeypatch.setattr(type(path), "glob", lambda *a, **k: pytest.fail("unexpected scan"))
+    _run_cleanup(monkeypatch, path)
+    _run_cleanup(monkeypatch, path.anchor)
+
+
 def test_cleanup_skips_ancestors_of_working_directory(monkeypatch, tmp_path):
     work = tmp_path / "work"
     work.mkdir()

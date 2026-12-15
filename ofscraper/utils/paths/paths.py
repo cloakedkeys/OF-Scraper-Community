@@ -3,6 +3,7 @@ import pathlib
 import platform
 import re
 import shutil
+import tempfile
 
 import ofscraper.utils.config.data as data
 import ofscraper.utils.console as console_
@@ -31,9 +32,16 @@ def temp_cleanup():
         if not root or not str(root).strip():
             return
         try:
-            # A missing component before ".." must not broaden the scan.
-            root = pathlib.Path(root).resolve(strict=True)
-            protected = (pathlib.Path.cwd().resolve(), pathlib.Path.home().resolve())
+            root = pathlib.Path(root)
+            # Windows can collapse "missing/.." before strict resolution.
+            if ".." in root.parts:
+                return
+            root = root.resolve(strict=True)
+            protected = (
+                pathlib.Path.cwd().resolve(),
+                pathlib.Path.home().resolve(),
+                pathlib.Path(tempfile.gettempdir()).resolve(),
+            )
         except (OSError, RuntimeError, TypeError, ValueError):
             return
         if not root.is_dir() or root == root.parent:
