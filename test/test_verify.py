@@ -759,3 +759,28 @@ def test_expired_stories_do_not_count_toward_the_guard(tmp_path):
     db, _ = make_library(tmp_path, rows)
     (creator,) = verify.verify([db], apply=True)["creators"]
     assert "left_alone" not in creator and creator["media_reset"] == 1
+
+
+def test_failed_sync_leaves_no_partial_record(library, tmp_path, monkeypatch):
+    db, _ = library
+    before = snapshot(tmp_path)
+
+    def fail_sync(fd):
+        raise OSError("failed to sync")
+
+    monkeypatch.setattr(os, "fsync", fail_sync)
+    with pytest.raises(OSError, match="failed to sync"):
+        verify.verify([db], apply=True)
+    assert snapshot(tmp_path) == before
+
+
+def test_existing_undo_record_is_never_replaced_or_removed(library, tmp_path, monkeypatch):
+    db, _ = library
+    saved = db.with_name(f"{db.name}.verify-undo-earlier.json")
+    saved.write_text("previous run", encoding="utf-8")
+    before = snapshot(tmp_path)
+
+    monkeypatch.setattr(verify.uuid, "uuid4", lambda: SimpleNamespace(hex="earlier"))
+    with pytest.raises(FileExistsError):
+        verify.verify([db], apply=True)
+    assert snapshot(tmp_path) == before
