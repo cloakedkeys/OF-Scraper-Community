@@ -211,8 +211,18 @@ async def walls(c, account_id):
     return list(account.get("walls") or []), account.get("hasMainWall")
 
 
-async def posts_by_id(c, post_ids):
+async def posts_by_id(c, post_ids, *, model_id=None):
     response = await get_json(c, f"post?ids={_ids(post_ids)}") or {}
+    if model_id is not None:
+        authors = normalize.post_authors(response)
+        owned = []
+        for post in response.get("posts") or []:
+            author = authors.get(str(post.get("id")))
+            if author is None:
+                log.warning(f"Skipping post {post.get('id')} because its creator is unknown")
+            elif author == str(model_id):
+                owned.append(post)
+        response = {**response, "posts": owned}
     return normalize.posts(response, await missing_media(c, response))
 
 
