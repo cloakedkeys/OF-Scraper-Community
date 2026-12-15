@@ -437,10 +437,18 @@ def test_messages_stalled_page_preserves_earliest_start(
     assert not client.pages
 
 
-def test_a_later_chunk_whose_last_message_has_no_id_stops_instead_of_restarting(monkeypatch, cache):
+@pytest.mark.parametrize("missing", [None, "", 0])
+def test_a_later_chunk_whose_last_message_has_no_id_stops_instead_of_restarting(
+    monkeypatch, cache, missing
+):
     setup_area(monkeypatch, "messages")
     urls = []
-    client = FakeClient([{"list": [item(2001), {"id": None, "createdAt": 2000}], "hasMore": True}, page([3000])])
+    client = FakeClient(
+        [
+            {"list": [item(2001), {"id": missing, "createdAt": 2000}], "hasMore": True},
+            page([3000]),
+        ]
+    )
     real = client.requests_async
 
     def record(url, **kwargs):
