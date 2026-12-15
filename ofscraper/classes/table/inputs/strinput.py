@@ -15,9 +15,10 @@ class StrInput(FilterInput):
         self.value = ""
 
     def compare(self, value):
-        if self.value == "":
+        query = self.value.strip().lower()
+        if not query:
             return True
-        if self.value.startswith("="):
-            return self.value[1:].strip().lower() == str(value).lower()
+        if query.startswith("="):
+            return query[1:].strip() == str(value).lower()
         # part of a name is enough
-        return self.value.strip().lower() in str(value).lower()
+        return query in str(value).lower()

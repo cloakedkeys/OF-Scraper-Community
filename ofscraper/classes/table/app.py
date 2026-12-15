@@ -993,8 +993,8 @@ class InputApp(App):
         prow = next((r for r in self.post_data if str(r["index"]) == str(key)), None)
         if not prow:
             return
-        self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         self.query_one("#username").select_exact(post_key(prow)[1])
+        self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         self.filter_table()
         self.query_one(ContentSwitcher).current = "media_table_page"
         self.set_active_tab("table")

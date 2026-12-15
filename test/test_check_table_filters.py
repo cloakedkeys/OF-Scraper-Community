@@ -219,6 +219,7 @@ def test_username_box_matches_part_of_a_name(table_env):
         ("first", ["first_creator"]),  # the start of a name
         ("ST_CRE", ["first_creator"]),  # the middle, any case
         (" creator ", ["first_creator", "second_creator"]),
+        (" =FIRST_CREATOR ", ["first_creator"]),
         ("first_creator", ["first_creator"]),  # a whole name still works
         ("nobody", []),
         ("", ["first_creator", "second_creator"]),
