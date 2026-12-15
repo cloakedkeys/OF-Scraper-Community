@@ -1,6 +1,9 @@
 import logging
 import queue
 import re
+import threading
+from concurrent.futures import CancelledError
+from contextlib import suppress
 
 from rich.text import Text
 from textual import events
@@ -90,6 +93,8 @@ class InputApp(App):
         self._filtered_rows = []
         self.post_data = []
         self._filtered_post_rows = []
+        self._post_refresh_pending = False
+        self._post_metrics_changed = False
         self._prev_tab = "table"
 
         self.cart = CartController(lambda: self.table_data, lambda: self.post_data)
@@ -770,20 +775,36 @@ class InputApp(App):
 
     def update_cell_state(self, row_key, new_state, style="white"):
         """Allows background threads to safely update the table state and UI"""
-        downloaded = self.cart.set_state(row_key, new_state)
+        if threading.get_ident() != self._thread_id:
+            # Commit the result on the UI thread before the worker continues.
+            # The redraw can wait, but retries must see the finished row now.
+            if not self.is_running:
+                self.cart.set_state(row_key, new_state)
+                return
+            try:
+                self.call_from_thread(self.cart.set_state, row_key, new_state)
+            except (RuntimeError, CancelledError):
+                # The loop stopped after the running check.
+                self.cart.set_state(row_key, new_state)
+                return
+            # The result is already recorded if shutdown wins this race.
+            with suppress(RuntimeError):
+                self.call_later(self._draw_result, str(row_key), new_state, style)
+            return
+        self.cart.set_state(row_key, new_state)
+        self._draw_result(str(row_key), new_state, style)
 
+    def _draw_result(self, row_key, new_state, style):
         try:
-            self.table.update_cell_at_key(
-                str(row_key), "download_cart", Text(new_state, style=style)
-            )
-            # Redraw Downloaded too, styled as get_styled does, so it doesn't
-            # wait for the next page redraw (#358)
-            if downloaded is not None:
-                self.table.update_cell_at_key(
-                    str(row_key),
-                    "downloaded",
-                    Text(str(downloaded), style="bold plum1"),
-                )
+            # A retry or page change may have happened before this redraw.
+            for row in self._current_page_rows("main"):
+                if str(row["index"]) == row_key:
+                    cart, downloaded = get_styled(row, ("download_cart", "downloaded"))
+                    if cart.plain == new_state:
+                        cart.style = style
+                    self.table.update_cell_at_key(row_key, "download_cart", cart)
+                    self.table.update_cell_at_key(row_key, "downloaded", downloaded)
+                    break
         except Exception:
             pass
 
@@ -791,7 +812,7 @@ class InputApp(App):
             self.update_cart_info()
             self.update_search_info()
             if self.query_one(ContentSwitcher).current == "post_table_page":
-                self._refresh_post_results()
+                self._queue_post_refresh(new_state)
         except Exception:
             # the table can close while downloads sent from it finish (#425)
             pass
@@ -1003,13 +1024,54 @@ class InputApp(App):
         self._insert_post_visible_table()
         self._refresh_post_results()
 
+    def _queue_post_refresh(self, state: str) -> None:
+        # Several media can finish in the same UI turn, including copies
+        # shared by multiple posts. Sync and redraw their posts together.
+        if state == "[downloaded]":
+            self._post_metrics_changed = True
+        if not self._post_refresh_pending:
+            self._post_refresh_pending = self.call_later(self._flush_post_updates)
+
+    def _flush_post_updates(self) -> None:
+        self._post_refresh_pending = False
+        metrics_changed = self._post_metrics_changed
+        self._post_metrics_changed = False
+        if not self.is_running:
+            return
+        switcher = self.query_one_optional(ContentSwitcher)
+        if switcher is None or switcher.current != "post_table_page":
+            return
+        if metrics_changed:
+            self._refresh_post_results()
+            return
+
+        # Skipped, failed and stopped transfers only affect the cart column.
+        with mutex:
+            self.sync_post_cart_states()
+        table = self.post_table
+        for row in self._current_page_rows("post"):
+            key = str(row["index"])
+            if key not in table.rows:
+                continue
+            if table.get_cell(key, "download_cart").plain != row["download_cart"]:
+                (cell,) = get_post_styled(row, ("download_cart",))
+                table.update_cell_at_key(key, "download_cart", cell)
+
     def _refresh_post_results(self) -> None:
         table = self.post_table
         cursor, offset = table.cursor_coordinate, table.scroll_offset
         selected = table.coordinate_to_cell_key(cursor).row_key.value if table.row_count else None
-        self.sync_post_cart_states()
-        self._sort_posts()
-        self._post_filter_runner()
+        editing = self.query_one("#post_options_sidebar").has_class("-show")
+        with mutex:
+            self.sync_post_cart_states()
+            self._sort_posts()
+            if editing:
+                # Keep the last applied results while the sidebar contains a draft.
+                visible = {row["index"] for row in self._filtered_post_rows}
+                self._filtered_post_rows = [row for row in self.post_data if row["index"] in visible]
+        if not editing:
+            self._post_filter_runner()
+        row_index = None
         if selected is not None and self._filtered_post_rows:
             # Follow the same post through sorting and filtering. If it left
             # the results, keep its position, clamped to the last result.
@@ -1023,7 +1085,7 @@ class InputApp(App):
             page, row_index = divmod(position, size)
             pager.page = page + 1
         self.set_post_page()
-        if selected is not None and table.row_count:
+        if row_index is not None and table.row_count:
             table.move_cursor(row=row_index, column=cursor.column)
             if row_index == cursor.row:
                 table.scroll_to(*offset, animate=False)
@@ -1064,8 +1126,9 @@ class InputApp(App):
                 self.query_one(f"#{wid}").reset()
             except Exception:
                 pass
-        self.post_sort = SortState("number")
-        self._sort_posts()
+        with mutex:
+            self.post_sort = SortState("number")
+            self._sort_posts()
         self._insert_post_visible_table()
         self._post_filter_runner()
         self.pagers["post"].page = 1

@@ -1,6 +1,8 @@
 import asyncio
 import queue
+import threading
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from textual.coordinate import Coordinate
@@ -228,6 +230,90 @@ def _posts_app(monkeypatch, count):
     app.table_data = [_media_row(n, n, n) for n in range(1, count + 1)]
     app.table_data[0]["download_cart"] = "[downloading]"
     return app
+
+
+def test_worker_updates_posts_on_the_ui_thread_and_locks_sorting(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 2)
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+            await pilot.pause()
+            calls = []
+
+            def track(name):
+                original = getattr(app, name)
+
+                def wrapped():
+                    calls.append((name, threading.get_ident(), table_app.mutex.locked()))
+                    return original()
+
+                monkeypatch.setattr(app, name, wrapped)
+
+            for method in ("sync_post_cart_states", "_sort_posts", "set_post_page"):
+                track(method)
+            # A plain worker, like the CLI, starts without Textual's app context.
+            worker = threading.Thread(target=app.update_cell_state, args=("1", "[downloaded]"))
+            worker.start()
+            await asyncio.to_thread(worker.join, 5)
+            assert not worker.is_alive()
+            await pilot.pause()
+            ui_thread = threading.get_ident()
+            assert {name for name, _, _ in calls} == {
+                "sync_post_cart_states", "_sort_posts", "set_post_page"
+            }
+            assert all(tid == ui_thread for _, tid, _ in calls)
+            assert all(locked for name, _, locked in calls if name == "_sort_posts")
+            assert app.post_table.get_cell("1", "new_media").plain == "0"
+
+    asyncio.run(drive())
+
+
+def test_post_updates_coalesce_and_only_rebuild_for_new_downloads(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 4)
+        for row in app.table_data:
+            row["download_cart"] = "[downloading]"
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+            await pilot.pause()
+            table = app.post_table
+            redraw = Mock(wraps=table.clear)
+            monkeypatch.setattr(table, "clear", redraw)
+            app.update_cell_state("1", "[failed]")
+            app.update_cell_state("2", "[skipped]")
+            await pilot.pause()
+            assert table.get_cell("1", "download_cart").plain == "[]"
+            assert table.get_cell("2", "download_cart").plain == "[]"
+            redraw.assert_not_called()
+            app.update_cell_state("3", "[downloaded]")
+            app.update_cell_state("4", "[downloaded]")
+            await pilot.pause()
+            redraw.assert_called_once()
+            assert [p["new_media"] for p in app.post_data] == [1, 1, 0, 0]
+
+    asyncio.run(drive())
+
+
+def test_post_updates_ignore_filter_edits_until_applied(stub_env, monkeypatch):
+    async def drive():
+        app = _posts_app(monkeypatch, 2)
+        async with app.run_test(size=(200, 40)) as pilot:
+            await pilot.click("#post_tab")
+            await pilot.press("ctrl+s")
+            sidebar = app.query_one("#post_options_sidebar")
+            assert sidebar.has_class("-show")
+            app.query_one("#post_username").value = "unfinished"
+            app.update_cell_state("1", "[downloaded]")
+            await pilot.pause()
+            assert app.post_table.row_count == 2
+            assert app.post_table.get_cell("1", "new_media").plain == "0"
+            assert app.query_one("#post_username").value == "unfinished"
+            app.query_one("#post_filter").press()
+            await pilot.pause()
+            assert not sidebar.has_class("-show")
+            assert app.post_table.row_count == 0
+
+    asyncio.run(drive())
 
 
 def test_background_completion_keeps_the_selected_post_and_scroll(stub_env, monkeypatch):
