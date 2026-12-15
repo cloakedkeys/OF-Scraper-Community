@@ -908,11 +908,19 @@ def _move_back(moved):
     return left
 
 
-def _identity(path):
+def _identity(path, info=None):
     # A rename preserves these fields. The application can replace a file
-    # without changing the path recorded for its media.
-    info = os.lstat(path)
-    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+    # without changing the path recorded for its media. Not st_dev: it
+    # changes when a NAS, container or FUSE volume is mounted again.
+    info = info or os.lstat(path)
+    return [info.st_ino, info.st_size, info.st_mtime_ns]
+
+
+def _same_identity(found, recorded):
+    # an inode of 0 is one the filesystem doesn't report
+    if 0 in (found[0], recorded[0]):
+        return found[1:] == recorded[1:]
+    return found == recorded
 
 
 def _undo_owners(conn, path_root, key):
@@ -932,9 +940,13 @@ def _undo_owners(conn, path_root, key):
 
 def _still_ours(entry, current, owners, key, path):
     """A stopped rename can leave the rows at either end of the move."""
-    if not _is_file(path):
+    try:
+        info = os.lstat(path)
+    except OSError:
         return False
-    if "identity" in entry and _identity(path) != entry["identity"]:
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    if "identity" in entry and not _same_identity(_identity(path, info), entry["identity"]):
         return False
     expected = {change[0] for change in entry["rows"]}
     if owners[key(entry["to"])] - expected or owners[key(entry["from"])] - expected:
@@ -969,11 +981,13 @@ def _read_undo(undo_file):
         or not f["rows"]
         or (record["version"] == 2 and (
             not isinstance(f.get("owners"), list) or len(f["owners"]) != len(f["rows"])
-            or not isinstance(f.get("identity"), list) or len(f["identity"]) != 4
+            or not isinstance(f.get("identity"), list) or len(f["identity"]) != 3
         ))
         for f in files
     ):
         raise ValueError("Invalid files in the undo file")
+    if not isinstance(record.get("path_root"), (str, type(None))):
+        raise ValueError("Invalid save location in the undo file")
     return record
 
 
