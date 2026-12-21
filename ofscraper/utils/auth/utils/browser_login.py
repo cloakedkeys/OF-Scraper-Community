@@ -25,9 +25,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import aiohttp
 import browser_cookie3
+import psutil
 
 from ofscraper.utils.context.run_async import run
 
@@ -100,11 +102,52 @@ def _find(windows, mac, linux):
 def log_in(name: str, path: str) -> dict:
     """Open the browser, wait for the user to log in, and return the
     ``auth.json`` values. Raises ``LoginError`` when there are none to read."""
-    # the browser may hold a file a moment longer than its window
-    with tempfile.TemporaryDirectory(prefix="ofscraper-login-", ignore_cleanup_errors=True) as profile:
+    profile = tempfile.mkdtemp(prefix="ofscraper-login-")
+    try:
         if name in FIREFOX:
             return _firefox(path, pathlib.Path(profile))
         return _chromium(path, profile)
+    finally:
+        _end(profile)
+        _delete(profile)
+
+
+def _using(profile) -> list:
+    """The programs started with this profile. The one started here isn't
+    enough to go by: a browser with an update waiting restarts itself."""
+    return [
+        p for p in psutil.process_iter(["cmdline"])
+        if any(str(profile) in part for part in p.info["cmdline"] or ())
+    ]
+
+
+def _in_use(profile) -> bool:
+    if _using(profile):
+        return True
+    time.sleep(1)  # it may be between the two
+    return bool(_using(profile))
+
+
+def _end(profile):
+    """Give the browser a moment to close, then end it."""
+    for _ in range(CLOSE_TIMEOUT):
+        if not _using(profile):
+            return
+        time.sleep(1)
+    for program in _using(profile):
+        with contextlib.suppress(psutil.Error):
+            program.terminate()
+
+
+def _delete(profile):
+    """Delete the profile, which holds the login. The browser can keep files
+    in use for a moment after its window closes, so this is tried for a while."""
+    for _ in range(CLOSE_TIMEOUT * 4):
+        shutil.rmtree(profile, ignore_errors=True)
+        if not os.path.exists(profile):
+            return
+        time.sleep(0.25)
+    log.warning(f"Delete this folder yourself, as it may hold your OnlyFans login: {profile}")
 
 
 def _auth(cookies: dict, token, user_agent):
@@ -168,9 +211,9 @@ async def _chromium(path, profile):
     try:
         # trust_env stays off: a proxy must not get a request for this computer
         async with aiohttp.ClientSession() as http:
-            address = await _devtools(http, base, browser)
+            address = await _devtools(http, base, profile)
             async with http.ws_connect(address) as ws:
-                while browser.poll() is None:
+                while True:
                     try:
                         jar = (await _call(ws, "Storage.getCookies")).get("cookies") or ()
                         cookies = {
@@ -180,10 +223,10 @@ async def _chromium(path, profile):
                         # the page is only asked once the cookies say someone is logged in
                         auth = cookies.get("auth_id") and _auth(cookies, *await _read_page(http, base))
                     except (aiohttp.ClientError, TypeError, TimeoutError, OSError) as e:
-                        # a page that is loading or closing; the loop ends with the browser
+                        # a page that is loading or closing
                         log.debug(f"browser login: {type(e).__name__}")
                         auth = None
-                        if ws.closed:
+                        if ws.closed or not await asyncio.to_thread(_in_use, profile):
                             break
                     if auth:
                         with contextlib.suppress(aiohttp.ClientError, TypeError, TimeoutError, OSError):
@@ -192,27 +235,20 @@ async def _chromium(path, profile):
                     await asyncio.sleep(1)
         raise LoginError("the window was closed before you were logged in")
     finally:
-        await asyncio.to_thread(_end, browser)
+        await asyncio.to_thread(_end, profile)
+        browser.wait()
 
 
-async def _devtools(http, base, browser) -> str:
+async def _devtools(http, base, profile) -> str:
     """The browser's DevTools address, once it has started."""
     for _ in range(START_TIMEOUT * 4):
-        if browser.poll() is not None:
+        if not await asyncio.to_thread(_in_use, profile):
             break
         with contextlib.suppress(aiohttp.ClientError, OSError):
             async with http.get(f"{base}/json/version") as r:
                 return (await r.json())["webSocketDebuggerUrl"]
         await asyncio.sleep(0.25)
     raise LoginError("the browser didn't start in a way OF-Scraper can read")
-
-
-def _end(browser):
-    try:
-        browser.wait(CLOSE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        browser.terminate()
-        browser.wait()
 
 
 # ------------------------------------------------------------------ Firefox
@@ -247,11 +283,12 @@ def _firefox(path, profile: pathlib.Path):
     seen = []
     with _doorway(seen) as address:
         subprocess.run(
-            [path, "-new-instance", "-profile", str(profile),
-             # Windows: otherwise the program started here ends before the window does
-             *(["-wait-for-browser"] if sys.platform == "win32" else []), address],
+            [path, "-new-instance", "-profile", str(profile), address],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
         )
+        # on Windows that returns while the window is still open
+        while _in_use(profile):
+            time.sleep(0.5)
     auth = _auth(_firefox_cookies(profile), _firefox_token(profile), seen[0] if seen else None)
     if not auth:
         raise LoginError("the window was closed before you were logged in")

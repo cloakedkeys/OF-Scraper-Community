@@ -7,7 +7,10 @@ localhost, and Firefox is a profile folder written the way Firefox writes it.
 import asyncio
 import contextlib
 import json
+import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 import urllib.request
 from types import SimpleNamespace
@@ -51,6 +54,8 @@ class Chromium:
     def wait(self, timeout=None):
         self.closed.set()
         self.thread.join()
+
+    terminate = wait
 
     async def serve(self):
         base = f"127.0.0.1:{self.port}"
@@ -112,6 +117,9 @@ def chromium(monkeypatch):
             return started[-1]
 
         monkeypatch.setattr(browser_login.subprocess, "Popen", popen)
+        monkeypatch.setattr(
+            browser_login, "_using", lambda profile: [b for b in started if not b.closed.is_set()], raising=False
+        )
         real = asyncio.sleep
         monkeypatch.setattr(browser_login.asyncio, "sleep", lambda seconds: real(min(seconds, 0.02)))
         return started
@@ -127,6 +135,13 @@ def test_a_chromium_window_is_read_and_closed_once_logged_in(chromium):
     assert browser.port != 0  # 0 would tell the site it's automated
     profile = next(a for a in browser.args if a.startswith("--user-data-dir=")).split("=", 1)[1]
     assert not browser_login.pathlib.Path(profile).exists()
+
+
+def test_a_chromium_that_restarts_itself_is_still_read(chromium, monkeypatch):
+    """It does that to finish an update: the program started here ends at once."""
+    chromium()
+    monkeypatch.setattr(Chromium, "poll", lambda self: 0)
+    assert browser_login.log_in("Chrome", "chrome") == LOGIN
 
 
 def test_a_window_closed_early_says_so(chromium):
@@ -179,6 +194,55 @@ def test_firefox_is_read_after_its_window_closes(monkeypatch, logged_in):
         with pytest.raises(browser_login.LoginError):
             browser_login.log_in("Firefox", "firefox")
     assert sent_to == ["https://onlyfans.com/"]
+
+
+def test_a_firefox_that_restarts_itself_is_read_when_the_new_one_closes(monkeypatch):
+    """A real program stands in for the one Firefox starts after an update."""
+    children = []
+
+    def browser(args, **_):
+        profile = args[args.index("-profile") + 1]
+        script = "import sys, time, pathlib; time.sleep(3); pathlib.Path(sys.argv[1], 'closed').touch()"
+        children.append(subprocess.Popen([sys.executable, "-c", script, profile]))
+
+    def cookies(profile):
+        assert (profile / "closed").exists(), "read while the window was open"
+        return COOKIES
+
+    monkeypatch.setattr(browser_login.subprocess, "run", browser)
+    monkeypatch.setattr(browser_login, "_firefox_cookies", cookies)
+    monkeypatch.setattr(browser_login, "_firefox_token", lambda profile: None)
+    try:
+        with pytest.raises(browser_login.LoginError):
+            browser_login.log_in("Firefox", "firefox")
+    finally:
+        children[0].wait()
+
+
+@pytest.mark.parametrize("holds", [2, None])
+def test_a_profile_still_in_use_is_deleted_later_or_reported(monkeypatch, caplog, holds):
+    """The browser can hold its files for a moment after its window closes."""
+    real, tries, profiles = shutil.rmtree, [], []
+
+    def rmtree(path, *args, **kwargs):
+        tries.append(path)
+        if holds and len(tries) > holds:
+            real(path)
+
+    def firefox(path, profile):
+        profiles.append(profile)
+        (profile / "cookies.sqlite").touch()
+        return dict(LOGIN)
+
+    monkeypatch.setattr(browser_login, "_firefox", firefox)
+    monkeypatch.setattr(browser_login.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    try:
+        assert browser_login.log_in("Firefox", "firefox") == LOGIN
+        assert profiles[0].exists() is (holds is None)
+        assert (str(profiles[0]) in caplog.text) is (holds is None)
+    finally:
+        real(profiles[0], ignore_errors=True)
 
 
 # ------------------------------------------------------------------ the menu
