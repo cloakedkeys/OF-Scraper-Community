@@ -19,6 +19,10 @@ the finished recording into an MP4.
 
 Recordings go to
 ``{save_location}/OnlyFans/{username}/Livestreams/{username}_{YYYYMMDD_HHMMSS}_live.mp4``.
+A ``.json`` sidecar next to the video keeps the stream's ID, description,
+price, start and end times, length and counts, as on Fansly: read from
+``users/{username}/streams/active`` when the recording starts and from
+``streams/{id}`` once it ends.
 The watcher, the Ctrl+C handling and the options are shared with Fansly
 (``ofscraper.utils.live.runtime``).
 """
@@ -26,6 +30,7 @@ The watcher, the Ctrl+C handling and the options are shared with Fansly
 import asyncio
 import contextvars
 import datetime
+import json
 import logging
 import os
 import pathlib
@@ -124,6 +129,62 @@ async def still_live(c, username):
     except Exception as e:
         log.debug(f"{username}: live check failed: {e}")
         return None
+
+
+async def _get_json(c, url, what):
+    """The response as a dict, or None when it fails or isn't one."""
+    try:
+        async with c.requests_async(url=url) as r:
+            if not (200 <= r.status < 300):
+                return None
+            data = await r.json_()
+            return data if isinstance(data, dict) else None
+    except Exception as e:
+        log.debug(f"{what} failed: {e}")
+        return None
+
+
+async def active_stream(c, username):
+    """The creator's current stream as OnlyFans describes it, or None."""
+    return await _get_json(c, _stream_active_url(username), f"{username}: stream details")
+
+
+async def finished_stream(c, stream_id):
+    """A stream's details by its ID, asked after the recording (final length and end time), or None."""
+    if not str(stream_id or "").isdecimal():
+        return None
+    url = of_env.getattr("STREAM_INFO_URL").format(stream_id)
+    return await _get_json(c, url, f"stream {stream_id}: details")
+
+
+# the stream fields a sidecar keeps, as OnlyFans names them; OnlyFans streams have no title
+_SIDECAR_FIELDS = (
+    "price", "startedAt", "finishedAt", "duration", "viewsCount", "likesCount", "commentsCount",
+)
+
+
+def sidecar_path(video: pathlib.Path) -> pathlib.Path:
+    """``<recording>.json``, as Fansly recordings have."""
+    return video.with_name(f"{video.name}.json")
+
+
+def write_sidecar(parts: list, account_id, username, start: dict | None, final: dict | None):
+    """Save what OnlyFans says about the stream next to its first recording part. The details asked for
+    after the stream win; those from when it started fill the gaps (OnlyFans may not answer once it's over)."""
+    details = {**(start or {}), **{k: v for k, v in (final or {}).items() if v is not None}}
+    sidecar = {
+        "site": "onlyfans",
+        "accountId": account_id,
+        "username": username,
+        "streamId": details.get("id"),
+        # rawDescription is the plain text; description is the same with HTML
+        "description": details.get("rawDescription") or details.get("description"),
+        **{key: details.get(key) for key in _SIDECAR_FIELDS},
+        "parts": [pathlib.Path(p).name for p in parts],
+    }
+    path = sidecar_path(pathlib.Path(parts[0]))
+    path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
 
 
 async def _list_members(names) -> list:
@@ -721,6 +782,8 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                 username = stream["username"]
                 auth = auth_file.read_auth()
                 try:
+                    # the stream's ID and description, while OnlyFans still lists it as active
+                    start = await active_stream(checks, username)
                     try:
                         saved = await record_directly(stream, stop_event, auth)
                     except live_agora.NotJoined as e:
@@ -731,6 +794,11 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                         saved = await record_in_browser(stream, stop_event, auth)
                     if saved:
                         saved = await to_mp4(stream, saved)
+                        try:
+                            final = await finished_stream(checks, (start or {}).get("id"))
+                            write_sidecar(saved, stream["accountId"], username, start, final)
+                        except OSError as e:
+                            log.warning(f"{username}: could not save the stream's details: {e}")
                     (log.info if saved else log.debug)(f"Finished OnlyFans livestream recording for {username}")
                     emit(
                         stream,

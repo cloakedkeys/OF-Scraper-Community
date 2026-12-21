@@ -268,4 +268,11 @@ def load_api_endpoints_config():
         "?extension=%7B%22streamtype%22:%22agora_direct%22,%22sbp%22:true,%22preferred_servers%22:%5B%5D%7D",
     )
 
+    # STREAM_INFO_URL: Endpoint template for one OnlyFans livestream's details (title, times, length) by its stream ID, read after a recording to fill its sidecar.
+    # Default: https://onlyfans.com/api2/v2/streams/{}
+    config["STREAM_INFO_URL"] = os.getenv(
+        "OFSC_STREAM_INFO_URL",
+        "https://onlyfans.com/api2/v2/streams/{}",
+    )
+
     return config

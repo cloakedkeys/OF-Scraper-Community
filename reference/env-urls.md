@@ -47,6 +47,7 @@ Defined in `ofscraper/utils/of_env/values/url/url.py`.
 | <a id="listusersep"></a>`OFSC_LIST_USERS_EP`<br>Key: `listusersEP` | **Default:** `'https://onlyfans.com/api2/v2/lists/{}/users?offset={}&limit=100&format=infinite'`. Endpoint for users within a specific list. |
 | <a id="stream_active_url"></a>`OFSC_STREAM_ACTIVE_URL`<br>Key: `STREAM_ACTIVE_URL` | **Default:** `'https://onlyfans.com/api2/v2/users/{}/streams/active?view=full_with_check'`. Endpoint template used to check whether a creator's OnlyFans livestream is active. |
 | <a id="stream_join_url"></a>`OFSC_STREAM_JOIN_URL`<br>Key: `STREAM_JOIN_URL` | **Default:** `'https://onlyfans.com/api2/v2/users/{}/streams/active/url?extension=%7B%22streamtype%22:%22agora_direct%22,%22sbp%22:true,%22preferred_servers%22:%5B%5D%7D'`. Endpoint template that gives the viewer credentials for joining a creator's OnlyFans livestream directly. |
+| <a id="stream_info_url"></a>`OFSC_STREAM_INFO_URL`<br>Key: `STREAM_INFO_URL` | **Default:** `'https://onlyfans.com/api2/v2/streams/{}'`. Endpoint template for one OnlyFans livestream's details (title, times, length) by its stream ID, read after a recording to fill its sidecar. |
 
 ## Dynamic rule addresses
 

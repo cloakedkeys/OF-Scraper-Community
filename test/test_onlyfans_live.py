@@ -9,6 +9,7 @@ fails, so the browser recording is what the glue tests reach.
 import asyncio
 import contextlib
 import datetime
+import json
 import threading
 from types import SimpleNamespace
 
@@ -437,6 +438,84 @@ def test_a_direct_recording_needs_no_browser(monkeypatch, onlyfans_settings, tmp
     asyncio.run(live.run(False, asyncio.Event()))
     assert joined == [(1, ".mkv", AUTH.get("user_agent"))]
     assert converted == [("ffmpeg", ".mkv")]
+
+
+class RoutedClient(Client):
+    """Answers each URL from a table; anything else is a 404."""
+
+    def __init__(self, routes):
+        super().__init__(None)
+        self.routes = routes
+
+    @contextlib.asynccontextmanager
+    async def requests_async(self, url=None, **kwargs):
+        self.urls.append(url)
+        yield self.routes.get(url, Response(404))
+
+
+ACTIVE = "https://onlyfans.com/api2/v2/users/creator_a/streams/active?view=full_with_check"
+FINISHED = "https://onlyfans.com/api2/v2/streams/77"
+
+
+def _record_one(monkeypatch, onlyfans_settings, routes, save=True):
+    onlyfans_settings(live=True, usernames=["creator_a"])
+    client = RoutedClient(routes)
+    install_session(monkeypatch, client)
+
+    async def online(c, checks=None):
+        return live.live_subscriptions([[{"id": 1, "username": "creator_a", "hasStream": True}]])
+
+    async def direct(c, **kwargs):
+        if not save:
+            return None
+        kwargs["out"].parent.mkdir(parents=True, exist_ok=True)
+        kwargs["out"].write_bytes(b"mkv")
+        return [kwargs["out"]]
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", direct)
+    asyncio.run(live.run(False, asyncio.Event()))
+    return client
+
+
+def _sidecar(tmp_path):
+    (video,) = (tmp_path / "OnlyFans" / "creator_a" / "Livestreams").glob("*.mkv")
+    return video, json.loads(live.sidecar_path(video).read_text(encoding="utf-8"))
+
+
+def test_a_recording_gets_a_sidecar_with_the_finished_streams_details(monkeypatch, onlyfans_settings, tmp_path):
+    client = _record_one(monkeypatch, onlyfans_settings, {
+        ACTIVE: Response(200, {"id": 77, "isActive": True, "description": "Hello<br />there",
+                               "rawDescription": "Hello\nthere", "price": 0,
+                               "startedAt": "2026-12-20T20:00:00+00:00", "duration": 0}),
+        FINISHED: Response(200, {"id": 77, "finishedAt": "2026-12-20T21:00:00+00:00", "duration": 3600,
+                                 "viewsCount": 12, "likesCount": 3, "commentsCount": 5, "rawDescription": None}),
+    })
+    video, sidecar = _sidecar(tmp_path)
+    assert sidecar == {
+        "site": "onlyfans", "accountId": 1, "username": "creator_a", "streamId": 77,
+        "description": "Hello\nthere", "price": 0,
+        "startedAt": "2026-12-20T20:00:00+00:00", "finishedAt": "2026-12-20T21:00:00+00:00",
+        "duration": 3600, "viewsCount": 12, "likesCount": 3, "commentsCount": 5, "parts": [video.name],
+    }
+    assert FINISHED in client.urls
+
+
+def test_the_sidecar_keeps_the_start_details_when_the_finished_stream_cant_be_read(
+    monkeypatch, onlyfans_settings, tmp_path
+):
+    _record_one(monkeypatch, onlyfans_settings, {
+        ACTIVE: Response(200, {"id": 77, "isActive": True, "rawDescription": "Hello", "duration": 0}),
+    })
+    _, sidecar = _sidecar(tmp_path)
+    assert (sidecar["streamId"], sidecar["description"], sidecar["duration"]) == (77, "Hello", 0)
+
+
+def test_no_sidecar_without_a_recording(monkeypatch, onlyfans_settings, tmp_path):
+    client = _record_one(monkeypatch, onlyfans_settings, {ACTIVE: Response(200, {"id": 77, "isActive": True})},
+                         save=False)
+    assert not list(tmp_path.rglob("*.json"))
+    assert FINISHED not in client.urls
 
 
 def test_a_timed_out_live_check_is_cancelled(monkeypatch, onlyfans_settings):
