@@ -208,3 +208,49 @@ def test_a_push_makes_the_watcher_check_at_once():
         assert len(checks) == 2
 
     asyncio.run(main())
+
+
+class Chats:
+    """OnlyFans' chats: ``muted`` holds the account ids whose notifications are muted."""
+
+    def __init__(self, muted, chats=(), missing=(), page=2):
+        self.muted, self.chats, self.missing, self.page, self.asked = set(muted), list(chats), set(missing), page, []
+
+    @contextlib.asynccontextmanager
+    async def requests_async(self, url, method="get", **_):
+        self.asked.append(url)
+        path, _, query = url.partition("?")
+        if path.endswith("/chats"):
+            offset = int(dict(p.split("=") for p in query.split("&"))["offset"])
+            rows = self.chats[offset:offset + self.page]
+            yield Reply({"list": [{"withUser": {"id": i}, "isMutedNotifications": i in self.muted} for i in rows],
+                         "hasMore": offset + self.page < len(self.chats)})
+        else:
+            who = int(path.rsplit("/", 1)[1])
+            yield Reply({}, 404) if who in self.missing else Reply({"isMutedNotifications": who in self.muted})
+
+
+def test_each_named_creator_is_asked_about_on_their_own():
+    of = Chats(muted={2})
+    assert asyncio.run(live_push.muted(of, {1: "one", 2: "two", 3: "three"}, everyone=False)) == ["two"]
+    assert len(of.asked) == 3 and not any("/chats?" in u for u in of.asked)
+
+
+def test_a_creator_never_messaged_isnt_muted():
+    assert asyncio.run(live_push.muted(Chats(muted=(), missing={1}), {1: "one"}, everyone=False)) == []
+
+
+def test_everyone_is_read_from_the_chat_list():
+    of = Chats(muted={2, 9}, chats=[1, 2, 3, 9, 5])
+    # 9 is muted but not watched: an expired subscription
+    assert asyncio.run(live_push.muted(of, {1: "one", 2: "two", 3: "three"}, everyone=True)) == ["two"]
+    assert len(of.asked) == 3 and all("/chats?" in u for u in of.asked)
+
+
+def test_a_muted_creator_is_named_once(caplog):
+    caplog.set_level("INFO")
+    told = live_push.MuteNotes()
+    told.note(["two"])
+    told.note(["two"])
+    said = [r.getMessage() for r in caplog.records if "muted" in r.getMessage()]
+    assert len(said) == 1 and "two" in said[0]

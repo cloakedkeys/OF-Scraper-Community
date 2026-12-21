@@ -33,6 +33,8 @@ PUSH_SERVICE = "wss://push.services.mozilla.com/"
 ANSWER_TIMEOUT = 30  # seconds the push service has to answer hello and register
 HEARTBEAT = 240  # seconds between pings that notice a dead connection
 RETRY_WAIT, RETRY_MAX = 5, 600
+MUTED_EVERY = 3600  # seconds between looks at whose notifications are muted
+CHAT_PAGES = 50  # at most this many pages of chats are read
 
 
 class PushError(Exception):
@@ -196,6 +198,69 @@ async def _receive(ws, sub: Subscription, on_push):
             log.debug(f"a push from OnlyFans couldn't be read: {e}")
             said = {}
         on_push(said)
+
+
+async def _chat_muted(c, account_id) -> bool:
+    """Whether this creator's notifications are muted. A creator never messaged has no chat, so isn't."""
+    async with c.requests_async(url=of_env.getattr("CHAT_URL").format(account_id)) as r:
+        return 200 <= r.status < 300 and bool((await r.json_()).get("isMutedNotifications"))
+
+
+async def _muted_chats(c) -> set:
+    """The account ids of every chat whose notifications are muted."""
+    found, offset = set(), 0
+    for _ in range(CHAT_PAGES):
+        async with c.requests_async(url=of_env.getattr("CHATS_URL").format(offset)) as r:
+            page = await r.json_() if 200 <= r.status < 300 else {}
+        rows = page.get("list") or []
+        found |= {str((row.get("withUser") or {}).get("id")) for row in rows if row.get("isMutedNotifications")}
+        if not rows or not page.get("hasMore"):
+            break
+        offset += len(rows)
+    return found
+
+
+async def muted(c, targets: dict, everyone: bool) -> list:
+    """The names of the watched creators (``targets``: account id to name) whose notifications are muted.
+    Creators named one by one are asked about one by one; with everyone watched the chat list is read
+    instead, as that's far fewer requests."""
+    if everyone:
+        ids = await _muted_chats(c)
+        return sorted(name for uid, name in targets.items() if str(uid) in ids)
+    return sorted([name for uid, name in targets.items() if await _chat_muted(c, uid)])
+
+
+class MuteNotes:
+    """Names each muted creator once; one unmuted and muted again is named again."""
+
+    def __init__(self):
+        self.told = set()
+
+    def note(self, names):
+        new = [n for n in names if n not in self.told]
+        self.told = set(names)
+        if new:
+            log.warning(
+                f"OnlyFans doesn't send live alerts for creators whose notifications are muted: {', '.join(new)}. "
+                "Their livestreams are still found by the timed checks, a little later. To get alerts, choose "
+                "Unmute notifications in the creator's chat or profile menu"
+            )
+
+
+async def watch_muted(c, targets, everyone: bool):
+    """Every ``MUTED_EVERY`` seconds, names the watched creators whose notifications are muted.
+    ``targets()`` gives the creators watched now (account id to name), empty until the first check."""
+    notes = MuteNotes()
+    while True:
+        watched = targets()
+        if watched:
+            try:
+                notes.note(await muted(c, watched, everyone))
+            except Exception as e:
+                log.debug(f"couldn't see whose notifications are muted: {type(e).__name__}: {e}")
+            await asyncio.sleep(MUTED_EVERY)
+        else:
+            await asyncio.sleep(RETRY_WAIT)
 
 
 async def listen(c, path, on_push):

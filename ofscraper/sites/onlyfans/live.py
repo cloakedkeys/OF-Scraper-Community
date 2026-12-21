@@ -717,17 +717,33 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                 excluded_usernames=opts["excluded"],
             )
             watcher_token = _WATCHER.set(watcher)
-            pushes = None
+            tasks = []
+            watched = {}
+
+            def noted(state=None, site=None, targets=None, **_):
+                # the creators each check is about, for the muted-notifications note
+                if state == "targets" and site == "onlyfans" and targets is not None:
+                    watched.clear()
+                    watched.update({t["accountId"]: t["username"] for t in targets if t.get("accountId") is not None})
+
             if watch:
-                pushes = asyncio.create_task(
-                    live_push.listen(c, common_paths.get_profile_path() / PUSH_FILE, pushed(watcher))
-                )
+                events.subscribe("live_poll", noted)
+                tasks = [
+                    asyncio.create_task(
+                        live_push.listen(c, common_paths.get_profile_path() / PUSH_FILE, pushed(watcher))
+                    ),
+                    asyncio.create_task(
+                        live_push.watch_muted(c, lambda: dict(watched), bool(watcher.include_following))
+                    ),
+                ]
             try:
                 await watcher.run(stop)
             finally:
-                if pushes is not None:
-                    pushes.cancel()
-                    await asyncio.gather(pushes, return_exceptions=True)
+                if watch:
+                    events.unsubscribe("live_poll", noted)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
     finally:
         if watcher_token is not None:
             _WATCHER.reset(watcher_token)

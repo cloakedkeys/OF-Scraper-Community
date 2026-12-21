@@ -266,6 +266,17 @@ def load_api_endpoints_config():
         "https://onlyfans.com/api2/v2/users/settings/notifications/webpush?group=1",
     )
 
+    # CHAT_URL: Endpoint template for one chat, read by `--live-watch` to see whether a creator's notifications are muted.
+    # Default: https://onlyfans.com/api2/v2/chats/{}
+    config["CHAT_URL"] = os.getenv("OFSC_CHAT_URL", "https://onlyfans.com/api2/v2/chats/{}")
+
+    # CHATS_URL: Endpoint template for a page of chats, read by `--live-watch` to see whose notifications are muted.
+    # Default: https://onlyfans.com/api2/v2/chats?limit=100&offset={}&skip_users=all&order=recent
+    config["CHATS_URL"] = os.getenv(
+        "OFSC_CHATS_URL",
+        "https://onlyfans.com/api2/v2/chats?limit=100&offset={}&skip_users=all&order=recent",
+    )
+
     # STREAM_ACTIVE_URL: Endpoint template used to check whether a creator's OnlyFans livestream is active.
     # Default: https://onlyfans.com/api2/v2/users/{}/streams/active?view=full_with_check
     config["STREAM_ACTIVE_URL"] = os.getenv(
