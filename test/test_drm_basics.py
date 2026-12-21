@@ -108,6 +108,7 @@ def _media(post_data, responsetype=None):
     [
         ({"id": 5, "responseType": "post"}, None, "post"),
         ({"id": 5, "responseType": "message"}, None, "message"),
+        ({"id": 5, "responseType": "message", "isPinned": True}, None, "message"),
         ({"id": 5, "responseType": "post", "isArchived": True}, None, "post"),
         ({"id": 5}, "streams", "post"),
         # purchased tab: the raw responseType decides (#49)
@@ -119,6 +120,106 @@ def _media(post_data, responsetype=None):
 def test_license_endpoint(post_data, responsetype, kind):
     url = _media(post_data, responsetype).license
     assert f"/users/media/111/drm/{kind}/5?" in url
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        {"responseType": "message", "isPinned": True},
+        {"responseType": "post"},
+    ],
+    ids=["pinned in the chat", "responseType post"],
+)
+def test_scraped_message_asks_the_message_license(monkeypatch, flags):
+    # /drm/post/ refuses a message with a 403, which the license request
+    # retries while holding a download slot (#972)
+    import ofscraper.data.posts.post as post
+
+    async def fetch(*args, **kwargs):
+        return [{"id": 5, "fromUser": {"id": 1}, "media": [{"id": 111}], **flags}]
+
+    async def save(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(post.free, "check_free_size", lambda: True)
+    monkeypatch.setattr(post.sites, "is_fansly", lambda: False)
+    monkeypatch.setattr(
+        post.settings, "get_settings", lambda: SimpleNamespace(post_id=[])
+    )
+    monkeypatch.setattr(post, "set_after_checks", lambda *a: None)
+    monkeypatch.setattr(post.messages, "get_messages", fetch)
+    monkeypatch.setattr(post.operations, "make_messages_table_changes", save)
+
+    (message,), _ = asyncio.run(post.process_messages(1, "model", None))
+    media = message.all_media[0]
+    media.mpd = "https://cdn/manifest.mpd"
+    assert message.responsetype == "Messages"
+    assert "/users/media/111/drm/message/5?" in media.license
+
+
+def test_cdm_key_paths_expand_placeholders_and_tilde(tmp_path, monkeypatch):
+    import os
+    import pathlib
+
+    import ofscraper.utils.paths.common as common_paths
+    import ofscraper.utils.profiles.data as profile_data
+
+    home = tmp_path / "home"
+    cfg = home / ".config" / "ofscraper"
+    prof = cfg / "main_profile"
+    save = tmp_path / "data"
+    for folder in (prof, home / "keys", save):
+        folder.mkdir(parents=True, exist_ok=True)
+    client = prof / "client_id.bin"
+    key = prof / "private_key.pem"
+    client.write_bytes(b"client")
+    key.write_bytes(b"key")
+    tilde_client = home / "keys" / "client_id.bin"
+    tilde_client.write_bytes(b"client")
+    save_key = save / "private_key.pem"
+    save_key.write_bytes(b"key")
+
+    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.setattr(common_paths, "get_config_home", lambda: cfg)
+    monkeypatch.setattr(common_paths, "get_save_location", lambda *a, **k: str(save))
+    monkeypatch.setattr(profile_data, "get_active_profile", lambda: "main_profile")
+
+    assert keyhelpers.resolve_cdm_path("{configpath}/{profile}/client_id.bin") == os.path.normpath(str(client))
+    assert keyhelpers.resolve_cdm_path("{config_path}/{profile}/private_key.pem") == os.path.normpath(str(key))
+    assert keyhelpers.resolve_cdm_path("{home_directory}/.config/ofscraper/main_profile/private_key.pem") == os.path.normpath(str(key))
+    assert keyhelpers.resolve_cdm_path("{home}/keys/client_id.bin") == os.path.normpath(str(tilde_client))
+    assert keyhelpers.resolve_cdm_path("~/keys/client_id.bin") == os.path.normpath(str(tilde_client))
+    assert keyhelpers.resolve_cdm_path("{save_location}/private_key.pem") == os.path.normpath(str(save_key))
+    assert keyhelpers.resolve_cdm_path("{root}/private_key.pem") == os.path.normpath(str(save_key))
+
+    assert keyhelpers.cdm_key_problems(
+        "manual",
+        "{configpath}/{profile}/client_id.bin",
+        "{home_directory}/.config/ofscraper/main_profile/private_key.pem",
+    ) is None
+    assert keyhelpers.cdm_key_problems(
+        "manual", "~/keys/client_id.bin", "{save_location}/private_key.pem"
+    ) is None
+
+    # Unknown placeholders don't raise; they report as missing files.
+    problem = keyhelpers.cdm_key_problems(
+        "manual", "{unknown}/client_id.bin", "{configpath}/{profile}/private_key.pem"
+    )
+    assert problem is not None and "{unknown}" in problem and "file not found" in problem
+
+    # load_device also resolves placeholders before reading key bytes.
+    captured = {}
+    monkeypatch.setattr(
+        keyhelpers, "Device", lambda **kw: captured.update(kw) or "ok-device"
+    )
+    assert (
+        keyhelpers.load_device(
+            "{configpath}/{profile}/private_key.pem", "~/keys/client_id.bin"
+        )
+        == "ok-device"
+    )
+    assert captured["private_key"] == b"key"
+    assert captured["client_id"] == b"client"
 
 # ----------------------------------------------------------------------
 # From test_ffmpeg_version.py
