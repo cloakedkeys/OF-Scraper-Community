@@ -642,10 +642,8 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
     from ofscraper.sites.fansly import scrape as fansly_scrape
 
     opts = options()
-    # Fansly lists aren't read: --user-list / --black-list choose nobody here
+    # --user-list / --black-list are Fansly lists, read once below (list_scope), not model filters
     opts["has_filters"] = ModelManager.has_active_filters(lists=False)
-    if ModelManager.has_list_filters():
-        log.warning("--user-list and --black-list don't apply to Fansly livestreams; creators on those lists are still recorded")
     auth = fansly_auth.read_auth()
     save_location = common_paths.get_save_location()
     ffmpeg = ffmpeg_finder.get_ffmpeg()
@@ -684,6 +682,12 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
         # the lookup of every followed creator, in lookups["misses"] and its
         # warning; a space keeps it apart from any username
         FOLLOWING_TARGETS_KEY = "followed creators"
+        # the creators Fansly lists choose, read once, as -u names are
+        try:
+            list_keep, list_skip = await fansly_scrape.list_scope(c)
+        except Exception as e:
+            log.warning(f"Fansly: couldn't read the lists --user-list and --black-list name, so they're not applied: {e}")
+            list_keep, list_skip = None, set()
 
         async def _get_following_set():
             nonlocal following_set
@@ -964,6 +968,12 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
                     ]
 
                 selected = select_streams(selected, active_usernames, excluded)
+                # a --user-list list narrows the followed creators; -u names are recorded anyway
+                selected = [
+                    s for s in selected
+                    if str(s["accountId"]) not in list_skip
+                    and (list_keep is None or not include_following or str(s["accountId"]) in list_keep)
+                ]
                 # every followed creator, for the TUI's watchlist: nothing else shows them
                 followed_targets = (
                     await _get_following_targets() if include_following and opts["tui"] else []

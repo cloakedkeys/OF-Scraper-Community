@@ -1446,16 +1446,32 @@ def test_fansly_a_creator_the_filter_lookup_missed_is_checked_again(monkeypatch,
     assert recorded == ["creator_a"]
 
 
-def test_fansly_lists_choose_nobody_and_say_so(monkeypatch, fansly_settings, caplog):
+@pytest.mark.parametrize(
+    "userlist, blacklist, members, expected",
+    [
+        (["vip"], [], {"L1": [CREATOR_B[0]]}, ["creator_b"]),  # a user list narrows who's recorded
+        (["main"], ["blocked"], {"L2": [CREATOR_A[0]]}, ["creator_b"]),  # a black list leaves its members out
+        (["main"], [], {}, ["creator_a", "creator_b"]),  # the built-in list is everyone followed
+    ],
+)
+def test_fansly_lists_choose_who_is_recorded(monkeypatch, fansly_settings, userlist, blacklist, members, expected):
     from ofscraper.sites.fansly import api as fansly_api
 
-    fansly_settings(live=True, usernames=None, userlist=["vip"], blacklist=["blocked"])
+    fansly_settings(live=True, usernames=None, userlist=userlist, blacklist=blacklist)
 
     async def no_lookup(c, usernames):
         pytest.fail("a list option made Fansly look creators up as a filter")
 
+    async def lists(c):
+        return [{"id": "L1", "label": "VIP"}, {"id": "L2", "label": "Blocked"}]
+
+    async def list_member_ids(c, list_id):
+        return members.get(list_id, [])
+
     monkeypatch.setattr(fansly_api, "accounts_by_username", no_lookup)
-    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: lambda url: online_response(CREATOR_A)}))
+    monkeypatch.setattr(fansly_api, "lists", lists)
+    monkeypatch.setattr(fansly_api, "list_member_ids", list_member_ids)
+    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: lambda url: online_response(CREATOR_A, CREATOR_B)}))
     recorded = []
 
     class FakeRecorder:
@@ -1466,10 +1482,8 @@ def test_fansly_lists_choose_nobody_and_say_so(monkeypatch, fansly_settings, cap
             recorded.append(self.stream["username"])
 
     monkeypatch.setattr(live, "LiveRecorder", FakeRecorder)
-    with caplog.at_level("WARNING", logger="shared"):
-        asyncio.run(asyncio.wait_for(live.run(watch=False, stop=asyncio.Event()), timeout=5))
-    assert recorded == ["creator_a"]
-    assert caplog.text.count("don't apply to Fansly livestreams") == 1
+    asyncio.run(asyncio.wait_for(live.run(watch=False, stop=asyncio.Event()), timeout=5))
+    assert sorted(recorded) == expected
 
 
 def test_a_failed_fallback_lookup_keeps_the_followed_live_creators(monkeypatch, fansly_settings, caplog):
