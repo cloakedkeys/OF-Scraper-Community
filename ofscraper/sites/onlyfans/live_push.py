@@ -1,0 +1,229 @@
+"""OnlyFans' own "New Stream" alert, received without a browser.
+
+OnlyFans tells a browser that a creator went live with standard web push. This
+does what its website does to get those alerts: takes the site's public key from
+``init``, subscribes with it at a push service, and gives OnlyFans the
+subscription. The push service is Mozilla's, which any client may use over a
+WebSocket (its "autopush" protocol, the one Firefox speaks).
+
+A push only means "look now": the watcher then checks who is live as it always
+does, and its timed checks go on in case a push is late or never comes. ``--live-watch``
+always uses it.
+Mozilla's service sees when a push arrives, not what is in it: OnlyFans encrypts
+it for the key made here. Nothing of the OnlyFans login is sent there.
+"""
+
+import asyncio
+import base64
+import json
+import logging
+import os
+import uuid
+
+import aiohttp
+import http_ece
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+import ofscraper.utils.of_env.of_env as of_env
+
+log = logging.getLogger("shared")
+
+PUSH_SERVICE = "wss://push.services.mozilla.com/"
+ANSWER_TIMEOUT = 30  # seconds the push service has to answer hello and register
+HEARTBEAT = 240  # seconds between pings that notice a dead connection
+RETRY_WAIT, RETRY_MAX = 5, 600
+
+
+class PushError(Exception):
+    """The push service or OnlyFans refused a step of the sign-up."""
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+class Subscription:
+    """The keys and the address pushes come to, kept in ``path`` between runs:
+    the push service holds what arrives while the app is closed, and OnlyFans
+    isn't given a new address at every start."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            self.saved = json.loads(path.read_text(encoding="utf-8"))
+            self.key = serialization.load_pem_private_key(self.saved["key"].encode(), None)
+            _unb64(self.saved["auth"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.key = ec.generate_private_key(ec.SECP256R1())
+            pem = self.key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+            self.saved = {"key": pem.decode(), "auth": _b64(os.urandom(16))}
+
+    def save(self, **values):
+        self.saved.update(values)
+        part = self.path.with_name(self.path.name + ".part")
+        # only this user may read it: it holds the key pushes are encrypted for
+        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(self.saved, f)
+        os.replace(part, self.path)
+
+    def browser_json(self) -> dict:
+        """The subscription as a browser's ``PushSubscription`` turns into JSON."""
+        point = self.key.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+        return {
+            "endpoint": self.saved["endpoint"],
+            "expirationTime": None,
+            "keys": {"p256dh": _b64(point), "auth": self.saved["auth"]},
+        }
+
+    def decrypt(self, message: dict) -> dict:
+        """What a push says. Raises ValueError when it can't be read."""
+        headers = message.get("headers") or {}
+        version = headers.get("encoding") or "aes128gcm"
+        extra = {}
+        if version == "aesgcm":  # the older encoding has its salt and key beside the data
+            extra = {
+                "salt": _unb64(_parameter(headers.get("encryption"), "salt")),
+                "dh": _unb64(_parameter(headers.get("crypto_key"), "dh")),
+            }
+        try:
+            text = http_ece.decrypt(
+                _unb64(message["data"]),
+                private_key=self.key,
+                auth_secret=_unb64(self.saved["auth"]),
+                version=version,
+                **extra,
+            )
+            said = json.loads(text)
+        except (http_ece.ECEException, KeyError) as e:
+            raise ValueError(f"{type(e).__name__}") from e
+        return said if isinstance(said, dict) else {}
+
+
+def _parameter(header, name) -> str:
+    """``name``'s value in a header such as ``dh=abc;p256ecdsa=def``."""
+    for part in (header or "").replace(",", ";").split(";"):
+        key, _, value = part.strip().partition("=")
+        if key == name:
+            return value
+    raise ValueError(f"no {name}")
+
+
+async def _answer(ws, kind: str) -> dict:
+    """The push service's answer to a message of ``kind``."""
+    async with asyncio.timeout(ANSWER_TIMEOUT):
+        while True:
+            answer = await ws.receive_json()
+            if answer.get("messageType") == kind:
+                break
+    if answer.get("status") != 200:
+        raise PushError(f"the push service refused {kind} ({answer.get('status')})")
+    return answer
+
+
+async def _subscribe(ws, sub: Subscription, site_key: str):
+    """Greet the push service, and get an address unless the one held still counts."""
+    held = sub.saved.get("uaid")
+    await ws.send_json({"messageType": "hello", "use_webpush": True, **({"uaid": held} if held else {})})
+    uaid = (await _answer(ws, "hello"))["uaid"]
+    if uaid == held and sub.saved.get("site_key") == site_key and sub.saved.get("endpoint"):
+        return
+    channel = str(uuid.uuid4())
+    await ws.send_json({"messageType": "register", "channelID": channel, "key": site_key})
+    endpoint = (await _answer(ws, "register"))["pushEndpoint"]
+    await asyncio.to_thread(sub.save, uaid=uaid, site_key=site_key, endpoint=endpoint)
+
+
+async def _site_key(c) -> str:
+    async with c.requests_async(url=of_env.getattr("initEP")) as r:
+        key = (await r.json_()).get("pwaPublicKey") if 200 <= r.status < 300 else None
+    if not key:
+        raise PushError("OnlyFans gave no push key")
+    return key.rstrip("=")
+
+
+async def _tell_onlyfans(c, sub: Subscription):
+    """Give OnlyFans the address, and say so when its New Stream alert is off."""
+    async with c.requests_async(
+        url=of_env.getattr("PUSH_TOKEN_URL"), method="put", json={"subscription": sub.browser_json()}
+    ) as r:
+        if not 200 <= r.status < 300:
+            raise PushError(f"OnlyFans refused the push address (HTTP {r.status})")
+    async with c.requests_async(url=of_env.getattr("PUSH_SETTINGS_URL")) as r:
+        groups = await r.json_() if 200 <= r.status < 300 else None
+    if new_stream_enabled(groups) is False:
+        log.warning(
+            "OnlyFans' New Stream push notification is off, so it won't say when a creator goes live. "
+            "Turn it on at onlyfans.com under Settings > Notifications > Push notifications"
+        )
+
+
+def new_stream_enabled(groups):
+    """Whether the New Stream push notification is on; None when it isn't listed."""
+    for group in groups if isinstance(groups, list) else ():
+        for item in group.get("items") or ():
+            if item.get("code") == "new_stream":
+                return bool(item.get("isEnabled"))
+    return None
+
+
+async def _receive(ws, sub: Subscription, on_push):
+    """Pass on each push until the connection ends."""
+    async for frame in ws:
+        if frame.type is not aiohttp.WSMsgType.TEXT:
+            continue
+        message = json.loads(frame.data)
+        if message.get("messageType") != "notification":
+            continue
+        await ws.send_json({
+            "messageType": "ack",
+            "updates": [{"channelID": message.get("channelID"), "version": message.get("version"), "code": 100}],
+        })
+        try:
+            said = sub.decrypt(message)
+        except ValueError as e:
+            # it still came from OnlyFans, the only one with the address
+            log.debug(f"a push from OnlyFans couldn't be read: {e}")
+            said = {}
+        on_push(said)
+
+
+async def listen(c, path, on_push):
+    """Call ``on_push(payload)`` for each push OnlyFans sends, until cancelled.
+    ``c`` is an OnlyFans session; ``path`` keeps the subscription."""
+    wait, told, warned = RETRY_WAIT, False, False
+    sub = await asyncio.to_thread(Subscription, path)
+    async with aiohttp.ClientSession() as http:
+        while True:
+            try:
+                site_key = sub.saved.get("site_key") if told else await _site_key(c)
+                async with http.ws_connect(PUSH_SERVICE, heartbeat=HEARTBEAT) as ws:
+                    before = sub.saved.get("endpoint")
+                    await _subscribe(ws, sub, site_key)
+                    if not told or sub.saved["endpoint"] != before:
+                        await _tell_onlyfans(c, sub)
+                        told = True
+                        log.info("Listening for OnlyFans' New Stream alerts")
+                    wait = RETRY_WAIT
+                    await _receive(ws, sub, on_push)
+                log.debug("the push connection ended")
+            except Exception as e:
+                # once, and only when none could be received at all: the timed checks go on
+                log.log(
+                    logging.DEBUG if told or warned else logging.WARNING,
+                    "OnlyFans' New Stream alerts aren't being received, so streams are found by the "
+                    f"timed checks. Trying again in {wait}s: {type(e).__name__}: {e}",
+                )
+                warned = True
+            await asyncio.sleep(wait)
+            wait = min(wait * 2, RETRY_MAX)

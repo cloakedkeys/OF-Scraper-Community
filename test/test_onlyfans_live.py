@@ -135,6 +135,11 @@ def test_recording_path_stays_in_the_save_folder(tmp_path):
 
 @pytest.fixture
 def onlyfans_settings(monkeypatch, tmp_path):
+    async def no_pushes(c, path, on_push):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live.live_push, "listen", no_pushes)
+
     def apply(**values):
         real = settings.get_settings()
         stub = SimpleNamespace(**{
@@ -159,7 +164,7 @@ def onlyfans_settings(monkeypatch, tmp_path):
     import ofscraper.utils.auth.file as auth_file
 
     monkeypatch.setattr(auth_file, "read_auth", lambda: dict(AUTH))
-    monkeypatch.setattr(common_paths, "get_save_location", lambda config=None: str(tmp_path))
+    monkeypatch.setattr(common_paths, "get_save_location", lambda *a, **k: str(tmp_path))
     monkeypatch.setattr(ffmpeg_finder, "get_ffmpeg", lambda: "ffmpeg")
     return apply
 
@@ -1504,3 +1509,40 @@ def test_without_a_name_looked_up_the_backoff_rows_are_cleared(monkeypatch, only
 
     assert backoffs[-1]["lookup_backoffs"] == []
     assert backoffs[-1]["cleared_lookups"] == ["ghost"]
+
+
+@pytest.mark.parametrize("watch", [True, False])
+def test_watching_listens_for_onlyfans_own_alert(onlyfans_settings, monkeypatch, watch):
+    """A push checks who is live at once; --live only checks the one time."""
+    onlyfans_settings(live_watch=watch, live=not watch, live_interval=3600)
+    install_session(monkeypatch, Client(Response(404)))
+    polls, listening = [], []
+
+    async def online(c, checks=None):
+        polls.append(1)
+        if len(polls) == 2:
+            stop.set()
+        return []
+
+    async def listen(c, path, on_push):
+        listening.append(path.name)
+        while not polls:
+            await asyncio.sleep(0.01)
+        on_push({"title": "live"})
+        try:
+            await asyncio.Event().wait()
+        finally:
+            listening.append("closed")
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live.live_push, "listen", listen)
+
+    async def main():
+        nonlocal stop
+        stop = asyncio.Event()
+        await asyncio.wait_for(live.run(watch, stop), timeout=10)
+
+    stop = None
+    asyncio.run(main())
+    assert len(polls) == (2 if watch else 1)
+    assert listening == ([live.PUSH_FILE, "closed"] if watch else [])
