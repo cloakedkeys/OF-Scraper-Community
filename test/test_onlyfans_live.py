@@ -450,7 +450,9 @@ class RoutedClient(Client):
     @contextlib.asynccontextmanager
     async def requests_async(self, url=None, **kwargs):
         self.urls.append(url)
-        yield self.routes.get(url, Response(404))
+        answer = self.routes.get(url, Response(404))
+        # a list answers in turn, its last answer repeating
+        yield (answer.pop(0) if len(answer) > 1 else answer[0]) if isinstance(answer, list) else answer
 
 
 ACTIVE = "https://onlyfans.com/api2/v2/users/creator_a/streams/active?view=full_with_check"
@@ -501,6 +503,32 @@ def test_a_recording_gets_a_sidecar_with_the_finished_streams_details(monkeypatc
     assert FINISHED in client.urls
 
 
+def test_the_sidecar_waits_for_onlyfans_to_finish_the_stream(monkeypatch, onlyfans_settings, tmp_path):
+    # Asked as the stream ends, OnlyFans has no end time yet and says it lasted 0; a little later it has both.
+    monkeypatch.setattr(live, "_FINISH_WAIT", 0)
+    client = _record_one(monkeypatch, onlyfans_settings, {
+        ACTIVE: Response(200, {"id": 77, "isActive": True, "rawDescription": "Hello", "duration": 0}),
+        FINISHED: [Response(200, {"id": 77, "finishedAt": None, "duration": 0, "viewsCount": 10}),
+                   Response(200, {"id": 77, "finishedAt": "2026-12-20T21:00:00+00:00", "duration": 3600,
+                                  "viewsCount": 12})],
+    })
+    _, sidecar = _sidecar(tmp_path)
+    assert (sidecar["finishedAt"], sidecar["duration"], sidecar["viewsCount"]) == (
+        "2026-12-20T21:00:00+00:00", 3600, 12)
+    assert client.urls.count(FINISHED) == 2
+
+
+def test_a_stream_onlyfans_never_finishes_has_no_length_rather_than_zero(monkeypatch, onlyfans_settings, tmp_path):
+    monkeypatch.setattr(live, "_FINISH_WAIT", 0)
+    client = _record_one(monkeypatch, onlyfans_settings, {
+        ACTIVE: Response(200, {"id": 77, "isActive": True, "duration": 0}),
+        FINISHED: Response(200, {"id": 77, "finishedAt": None, "duration": 0, "viewsCount": 10}),
+    })
+    _, sidecar = _sidecar(tmp_path)
+    assert (sidecar["finishedAt"], sidecar["duration"], sidecar["viewsCount"]) == (None, None, 10)
+    assert client.urls.count(FINISHED) == live._FINISH_TRIES
+
+
 def test_the_sidecar_keeps_the_start_details_when_the_finished_stream_cant_be_read(
     monkeypatch, onlyfans_settings, tmp_path
 ):
@@ -508,7 +536,8 @@ def test_the_sidecar_keeps_the_start_details_when_the_finished_stream_cant_be_re
         ACTIVE: Response(200, {"id": 77, "isActive": True, "rawDescription": "Hello", "duration": 0}),
     })
     _, sidecar = _sidecar(tmp_path)
-    assert (sidecar["streamId"], sidecar["description"], sidecar["duration"]) == (77, "Hello", 0)
+    # A live stream's duration is 0 until it ends: no length is better than a wrong one.
+    assert (sidecar["streamId"], sidecar["description"], sidecar["duration"]) == (77, "Hello", None)
 
 
 def test_no_sidecar_without_a_recording(monkeypatch, onlyfans_settings, tmp_path):

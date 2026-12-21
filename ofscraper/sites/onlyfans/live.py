@@ -149,12 +149,25 @@ async def active_stream(c, username):
     return await _get_json(c, _stream_active_url(username), f"{username}: stream details")
 
 
+# OnlyFans takes a moment to close a stream's record: until then it has no end time and a duration of 0
+_FINISH_TRIES = 4
+_FINISH_WAIT = 15
+
+
 async def finished_stream(c, stream_id):
-    """A stream's details by its ID, asked after the recording (final length and end time), or None."""
+    """A stream's details by its ID, asked after the recording (final length and end time), or None.
+    Asked again, a few times, while OnlyFans hasn't closed the stream's record yet."""
     if not str(stream_id or "").isdecimal():
         return None
     url = of_env.getattr("STREAM_INFO_URL").format(stream_id)
-    return await _get_json(c, url, f"stream {stream_id}: details")
+    details = None
+    for attempt in range(_FINISH_TRIES):
+        if attempt:
+            await asyncio.sleep(_FINISH_WAIT)
+        details = await _get_json(c, url, f"stream {stream_id}: details")
+        if not details or details.get("finishedAt"):
+            break
+    return details
 
 
 # the stream fields a sidecar keeps, as OnlyFans names them; OnlyFans streams have no title
@@ -172,6 +185,9 @@ def write_sidecar(parts: list, account_id, username, start: dict | None, final: 
     """Save what OnlyFans says about the stream next to its first recording part. The details asked for
     after the stream win; those from when it started fill the gaps (OnlyFans may not answer once it's over)."""
     details = {**(start or {}), **{k: v for k, v in (final or {}).items() if v is not None}}
+    if not details.get("finishedAt"):
+        # still open on OnlyFans' side, so its duration (0) isn't the stream's length
+        details["duration"] = None
     sidecar = {
         "site": "onlyfans",
         "accountId": account_id,
