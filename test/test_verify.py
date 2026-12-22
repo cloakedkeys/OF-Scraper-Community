@@ -307,6 +307,34 @@ def test_an_interrupted_apply_changes_nothing(library, tmp_path, monkeypatch):
     assert snapshot(tmp_path) == before
 
 
+@pytest.mark.parametrize("rollback_fails", [False, True])
+def test_stop_just_after_quarantine_preserves_file_or_undo(tmp_path, monkeypatch, rollback_fails):
+    db, lib = make_library(tmp_path, [(1, 100, "empty.jpg", 3, b"", "Timeline", {})])
+    real = os.rename
+
+    def interrupt_after_move(old, new):
+        if str(new).endswith(".bad"):
+            real(old, new)
+            raise KeyboardInterrupt
+        if rollback_fails:
+            raise OSError("in use")
+        real(old, new)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(verify.os, "rename", interrupt_after_move)
+        with pytest.raises(KeyboardInterrupt):
+            verify.verify([db], apply=True)
+    assert by_media_id(db) == {1: 1}
+    undo = list(db.parent.glob("*.verify-undo-*.json"))
+    if rollback_fails:
+        record, = undo
+        verify.undo(record, apply=True)
+    else:
+        assert not undo
+    assert (lib / "empty.jpg").is_file()
+    assert not (lib / "empty.jpg.bad").exists()
+
+
 def test_an_undo_file_left_by_a_stopped_apply_restores_the_start(library, tmp_path):
     """Stopped after the renames and the row changes were sent, before the
     commit was known: what the undo file names is put back."""
@@ -777,3 +805,38 @@ def test_expired_stories_do_not_count_toward_the_guard(tmp_path):
     db, _ = make_library(tmp_path, rows)
     (creator,) = verify.verify([db], apply=True)["creators"]
     assert "left_alone" not in creator and creator["media_reset"] == 1
+
+
+def test_failed_sync_leaves_no_partial_record(library, tmp_path, monkeypatch):
+    db, _ = library
+    before = snapshot(tmp_path)
+
+    def fail_sync(fd):
+        raise OSError("failed to sync")
+
+    monkeypatch.setattr(os, "fsync", fail_sync)
+    with pytest.raises(OSError, match="failed to sync"):
+        verify.verify([db], apply=True)
+    assert snapshot(tmp_path) == before
+
+
+def test_existing_undo_record_is_never_replaced_or_removed(library, tmp_path, monkeypatch):
+    db, _ = library
+    saved = db.with_name(f"{db.name}.verify-undo-earlier.json")
+    saved.write_text("previous run", encoding="utf-8")
+    before = snapshot(tmp_path)
+
+    monkeypatch.setattr(verify.uuid, "uuid4", lambda: SimpleNamespace(hex="earlier"))
+    with pytest.raises(FileExistsError):
+        verify.verify([db], apply=True)
+    assert snapshot(tmp_path) == before
+
+
+def test_undo_records_accept_a_path_given_as_text(tmp_path):
+    from ofscraper.commands.utils import undo_records
+
+    target = tmp_path / "run.undo.json"
+    undo_records.write(str(target), {"files": []})
+    assert target.read_text(encoding="utf-8") == '{"files": []}'
+    undo_records.remove_unused(str(target), RuntimeError("stopped"))
+    assert not target.exists()

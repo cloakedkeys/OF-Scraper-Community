@@ -135,6 +135,11 @@ def test_recording_path_stays_in_the_save_folder(tmp_path):
 
 @pytest.fixture
 def onlyfans_settings(monkeypatch, tmp_path):
+    async def no_pushes(c, path, on_push):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live.live_push, "listen", no_pushes)
+
     def apply(**values):
         real = settings.get_settings()
         stub = SimpleNamespace(**{
@@ -162,6 +167,22 @@ def onlyfans_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(common_paths, "get_save_location", lambda *a, **k: str(tmp_path))
     monkeypatch.setattr(ffmpeg_finder, "get_ffmpeg", lambda: "ffmpeg")
     return apply
+
+@pytest.fixture(autouse=True)
+def database(monkeypatch, tmp_path):
+    """The creator's database: a file of the test's own, never the real one."""
+    import ofscraper.classes.placeholder as placeholder
+
+    path = tmp_path / "db" / "user_data.db"
+    monkeypatch.setattr(placeholder.databasePlaceholder, "databasePathHelper", lambda *a: path)
+    return path
+
+
+def saved_streams(path):
+    import ofscraper.db.operations_.livestreams as livestreams
+
+    return asyncio.run(livestreams.get_livestreams(model_id=1, db_path=path)) if path.exists() else []
+
 
 @pytest.fixture(autouse=True)
 def joining_fails(monkeypatch):
@@ -233,6 +254,7 @@ def test_a_recording_is_converted_and_uses_the_sessions_proxy(monkeypatch, onlyf
 
     onlyfans_settings(live=True)
     install_session(monkeypatch, sessionManager(proxy="http://proxy.invalid:8080"))
+    monkeypatch.setattr(live, "active_stream", lambda c, username: asyncio.sleep(0, {}))
 
     async def online(c, checks=None):
         return [{"accountId": 1, "username": "creator_a"}]
@@ -299,6 +321,156 @@ def test_a_stream_that_cant_be_joined_warns_once_and_is_tried_again(monkeypatch,
     assert caplog.text.count("creator_a: couldn't join the livestream: no edge") == 1
 
 
+def restarting_stream(monkeypatch, second):
+    """creator_a's stream 11 ends and 12 starts while it's recorded: the
+    recorder's connection drops then. ``second`` is what recording 12 does.
+    Returns the files that were recorded into and the ones converted."""
+    now = {"id": 11}
+    client = Client(Response(200, {"isActive": True, "id": 11}))
+    client.response.json_ = lambda: asyncio.sleep(0, dict(now, isActive=True))
+    install_session(monkeypatch, client)
+    outs, converted = [], []
+
+    async def online(c, checks=None):
+        return [{"accountId": 1, "username": "creator_a"}]
+
+    async def capture(c, out, same_stream, **kwargs):
+        outs.append(out)
+        if len(outs) > 1:
+            return await second(out, same_stream)
+        await asyncio.sleep(0)
+        assert await same_stream()
+        now["id"] = 12
+        assert not await same_stream()
+        return [out]
+
+    paths = iter(["one.mkv", "two.mkv", "three.mkv"])
+    monkeypatch.setattr(live, "recording_path", lambda folder, *a, **k: live.pathlib.Path(folder) / next(paths))
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", capture)
+    monkeypatch.setattr(live_agora, "to_mp4", lambda ffmpeg, path: converted.append(path.name))
+    asyncio.run(live.run(False, asyncio.Event()))
+    return [p.name for p in outs], converted
+
+
+def test_a_stream_started_right_after_another_gets_its_own_file(monkeypatch, onlyfans_settings, database):
+    onlyfans_settings(live=True)
+
+    async def second(out, same_stream):
+        assert await same_stream()
+        return [out]
+
+    assert restarting_stream(monkeypatch, second) == (["one.mkv", "two.mkv"],) * 2
+    first, last = saved_streams(database)
+    assert (first["stream_id"], last["stream_id"]) == (11, 12)
+    # the second one was still on when its recording ended
+    assert first["finished_at"] and not last["finished_at"]
+
+
+STREAM = {"id": 11, "isActive": True, "isOpened": True, "price": 10, "startedAt": "2026-12-22T02:52:02+00:00",
+          "description": "<p>Hi <b>all</b></p>", "rawDescription": "Hi all"}
+
+
+def record_one(monkeypatch, *answers, stopped=False, recorded=True):
+    """Record creator_a's stream, described by ``answers`` in turn. Returns what was converted."""
+    answers = iter(answers)
+    monkeypatch.setattr(live, "active_stream", lambda c, username: asyncio.sleep(0, next(answers)))
+    install_session(monkeypatch, Client(Response(404)))
+    converted = []
+
+    async def online(c, checks=None):
+        return [{"accountId": 1, "username": "creator_a"}]
+
+    async def capture(c, out, stop, **kwargs):
+        if stopped:
+            stop.set()
+        return [out] if recorded else None
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", capture)
+    monkeypatch.setattr(live_agora, "to_mp4", lambda ffmpeg, path: converted.append(path))
+    asyncio.run(live.run(False, asyncio.Event()))
+    return converted
+
+
+@pytest.mark.parametrize("last_answer, stopped, finished", [
+    # OnlyFans has nothing more to say about a stream that's over
+    ({}, False, True),
+    (STREAM, False, False),
+    ({}, True, False),
+    ({**STREAM, "isFinished": True, "finishedAt": "2026-12-22T03:00:00+00:00"}, False, "2026-12-22T03:00:00+00:00"),
+])
+def test_a_recorded_streams_details_are_saved_in_the_database(
+    monkeypatch, onlyfans_settings, database, last_answer, stopped, finished
+):
+    onlyfans_settings(live=True)
+    assert record_one(monkeypatch, STREAM, last_answer, stopped=stopped)
+    (row,) = saved_streams(database)
+    ended = row.pop("finished_at")
+    assert ended == finished if isinstance(finished, str) else bool(ended) is finished
+    assert row == {"stream_id": 11, "text": "Hi all", "price": 10, "paid": 1,
+                   "created_at": STREAM["startedAt"], "duration": None, "views_count": None, "model_id": 1}
+
+
+def test_the_length_is_the_recordings_and_the_views_are_read_while_its_on(monkeypatch, onlyfans_settings, database):
+    import av
+
+    onlyfans_settings(live=True)
+    monkeypatch.setattr(live, "_LOOK_EVERY", 0.01)
+    views = iter(range(3, 1000))
+    on = [True]
+    monkeypatch.setattr(live, "active_stream", lambda c, username: asyncio.sleep(
+        0, {**STREAM, "viewsCount": next(views)} if on[0] else {}))
+    install_session(monkeypatch, Client(Response(404)))
+
+    async def online(c, checks=None):
+        return [{"accountId": 1, "username": "creator_a"}]
+
+    async def capture(c, out, **kwargs):
+        out.parent.mkdir(parents=True)
+        with av.open(str(out), "w") as video:
+            sound = video.add_stream("pcm_s16le", rate=8000, layout="mono")
+            frame = av.AudioFrame(format="s16", layout="mono", samples=16000)
+            frame.sample_rate = 8000
+            video.mux(sound.encode(frame))
+            video.mux(sound.encode(None))
+        while next(views) < 8:
+            await asyncio.sleep(0.02)
+        on[0] = False
+        return [out]
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", capture)
+    asyncio.run(live.run(False, asyncio.Event()))
+    (row,) = saved_streams(database)
+    assert row["duration"] == 2
+    # not the 3 it began with: the last count given before it was over
+    assert row["views_count"] > 3
+
+
+def test_a_stream_nothing_was_recorded_of_isnt_saved(monkeypatch, onlyfans_settings, database):
+    onlyfans_settings(live=True)
+    record_one(monkeypatch, STREAM, recorded=False)
+    assert not saved_streams(database)
+
+
+def test_a_broken_database_doesnt_lose_the_recording(monkeypatch, onlyfans_settings, database, caplog):
+    onlyfans_settings(live=True)
+    database.mkdir(parents=True)
+    with caplog.at_level("WARNING", logger="shared"):
+        assert record_one(monkeypatch, STREAM, {})
+    assert "creator_a: couldn't save the livestream's details in the database" in caplog.text
+
+
+def test_the_first_recording_is_kept_when_the_next_stream_cant_be_joined(monkeypatch, onlyfans_settings):
+    onlyfans_settings(live=True)
+
+    async def second(out, same_stream):
+        raise live_agora.NotJoined("refused")
+
+    assert restarting_stream(monkeypatch, second) == (["one.mkv", "two.mkv"], ["one.mkv"])
+
+
 @pytest.mark.parametrize("answer, reason", [
     ({"isActive": True, "price": 10, "isOpened": False}, "this stream costs $10 to join"),
     ({"isActive": True, "price": 7.5, "isOpened": False}, "this stream costs $7.50 to join"),
@@ -324,7 +496,7 @@ def test_a_stream_that_isnt_paid_for_says_what_it_costs(monkeypatch, onlyfans_se
     with caplog.at_level("WARNING", logger="shared"):
         asyncio.run(live.run(False, asyncio.Event()))
     assert f"creator_a: couldn't join the livestream: {reason}" in caplog.text
-    assert len(client.urls) == 1
+    assert len(set(client.urls)) == 1
 
 
 # ------------------------------------------------------------------ search, caching & logging
@@ -345,7 +517,7 @@ def serve_models(monkeypatch, fake_get_models, by_name=None, lists=None, expired
     async def expired_subs(*_, **kwargs):
         return list(expired)
 
-    async def members(names):
+    async def members(names, **kwargs):
         return [u for n in names or () for u in (lists or {}).get(n, [])]
 
     async def no_retriever(*_, **__):
@@ -1532,3 +1704,77 @@ def test_without_a_name_looked_up_the_backoff_rows_are_cleared(monkeypatch, only
 
     assert backoffs[-1]["lookup_backoffs"] == []
     assert backoffs[-1]["cleared_lookups"] == ["ghost"]
+
+
+@pytest.mark.parametrize("watch, started", [(True, True), (False, False)])
+def test_mark_read_runs_only_while_watching_and_stops_with_it(monkeypatch, onlyfans_settings, watch, started):
+    onlyfans_settings(live=not watch, live_watch=watch, mark_read=["creator_a"])
+    install_session(monkeypatch, Client(Response(200, {})))
+    seen = []
+
+    async def fake(c, names, messages):
+        seen.append(names)
+        try:
+            await asyncio.sleep(60)
+        finally:
+            seen.append("stopped")
+
+    async def watching(self, stop=None):
+        await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(live.mark_read, "run", fake)
+    monkeypatch.setattr(shared.LiveWatcher, "run", watching)
+    asyncio.run(live.run(watch))
+    assert seen == ([["creator_a"], "stopped"] if started else [])
+
+
+def test_live_exclusions_need_every_list_and_compare_ids_as_text(monkeypatch, onlyfans_settings):
+    onlyfans_settings(live=True, usernames=None, excluded_username=None, blacklist=["omit"])
+    asked = []
+
+    async def members(names, **kwargs):
+        asked.append(kwargs)
+        return [{"id": "1"}]
+
+    monkeypatch.setattr(live, "_list_members", members)
+    models = [SimpleNamespace(id=1, name="a", model={}), SimpleNamespace(id=2, name="b", model={})]
+    targets, _, _ = asyncio.run(live._resolve_target_creators(None, None, True, False, models, {}))
+    assert [t["accountId"] for t in targets] == [2]
+    assert asked == [{"require_all": True}]
+
+
+@pytest.mark.parametrize("watch", [True, False])
+def test_watching_listens_for_onlyfans_own_alert(onlyfans_settings, monkeypatch, watch):
+    """A push checks who is live at once; --live only checks the one time."""
+    onlyfans_settings(live_watch=watch, live=not watch, live_interval=3600)
+    install_session(monkeypatch, Client(Response(404)))
+    polls, listening = [], []
+
+    async def online(c, checks=None):
+        polls.append(1)
+        if len(polls) == 2:
+            stop.set()
+        return []
+
+    async def listen(c, path, on_push):
+        listening.append(path.name)
+        while not polls:
+            await asyncio.sleep(0.01)
+        on_push({"title": "live"})
+        try:
+            await asyncio.Event().wait()
+        finally:
+            listening.append("closed")
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live.live_push, "listen", listen)
+
+    async def main():
+        nonlocal stop
+        stop = asyncio.Event()
+        await asyncio.wait_for(live.run(watch, stop), timeout=10)
+
+    stop = None
+    asyncio.run(main())
+    assert len(polls) == (2 if watch else 1)
+    assert listening == ([live.PUSH_FILE, "closed"] if watch else [])

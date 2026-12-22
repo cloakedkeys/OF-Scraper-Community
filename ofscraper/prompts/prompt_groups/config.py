@@ -39,10 +39,20 @@ SPEED_MAX = 100 * 1000**3 // 8  # 100 Gbps
 SPEED_MIN = 64 * 1000 // 8  # 64 Kbps; slower would stall every download
 
 
-def _apply_config_updates(updates):
+def _apply_config_updates(updates, section=None):
     """the whole config, as config.json would hold it, with a section's answers applied"""
     config = config_file.open_config()
-    config.update(updates)
+    if section is None:
+        config.update(updates)
+    else:
+        # Write into the saved section before normalization. A flat None,
+        # "" or [] would otherwise fall through to the old nested value.
+        nested = config.get(section)
+        if not isinstance(nested, dict):
+            nested = {}
+        for key in updates:
+            config.pop(key, None)
+        config[section] = {**nested, **updates}
     return schema.get_current_config_schema({"config": config})
 
 
@@ -63,19 +73,19 @@ def funct(prompt_):
     forbidden_characters: remove the characters a file name can't hold, or replace them with look-alikes
     date: date format for placeholders
     text_type_default: toggle for word count type
-    trunication_default: toggle for trunicating filenames
+    truncation_default controls whether long filenames are shortened.
+    filename_collision controls how to handle an existing name.
+    Live path overrides are saved under live_options. Blank values use the live defaults.
+    Edit per-media path overrides in type_options in config.json.
     -----------------------------------
     [Download Options]
-    file_size_max: max size allowed for download
-    file_size_min: min size required for download
-    length_min: min length of media, only applies to videos
-    length_max: max length of media, only applies to videos
-    filter: which media types to download
+    Video duration limits are stored in content_filter_options.length_min and length_max.
+    max_post_count limits the number of media items per creator.
     auto_resume: toggle for resuming downloads
     verify_all_integrity: checks video integrity for all downloads, protected are always checked
     photo_preview_fallback: saves a photo's preview when its full-size file is empty
     nfo: writes an .nfo file next to each downloaded video, for Jellyfin, Kodi and Emby
-    system_free_min: stops downloads when bypass
+    system_free_min stops downloads when free space is too low.
     -----------------------------------
     [Binary Options]
     ffmeg: path to ffmpeg binary
@@ -109,7 +119,9 @@ def funct(prompt_):
     download_limit: max download speed per second, shared by all downloads
     -----------------------------------
     [Content Filter Options]
-    block_ads: use common key words to block ads
+    block_ads: skip posts with common ad words, and free messages that promote other creators
+    File size limits are stored in content_filter_options.
+    The media type selection is stored in download_options.filter.
     --------------------------------------------------
     [Advanced Options]
     code-execution: allow eval on custom_val
@@ -152,6 +164,27 @@ def config_prompt() -> int:
     return of_env.getattr("configPromptChoices")[answer]
 
 
+def _video_seconds(name, label, default):
+    try:
+        default = max(0, int(default))
+    except (TypeError, ValueError, OverflowError):
+        # Older configs can contain the string "None" for an unlimited duration.
+        default = 0
+    answer = promptClasses.batchConverter(
+        {
+            "type": "number",
+            "name": name,
+            "message": f"{label} video length in seconds (0 for no limit)",
+            "default": default,
+            "min_allowed": 0,
+            "validate": EmptyInputValidator("Enter whole seconds or 0"),
+        },
+        altx=funct,
+        more_instruction=prompt_strings.CONFIG_MENU,
+    )
+    return int(answer[name])
+
+
 def download_config():
     out = {}
     out["system_free_min"] = size_prompt.ask_size(
@@ -164,32 +197,18 @@ def download_config():
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
+    out["length_min"] = _video_seconds("length_min", "Minimum", data.get_min_length())
+    maximum = data.get_max_length()
+    while True:
+        maximum = _video_seconds("length_max", "Maximum", maximum)
+        if not maximum or maximum >= out["length_min"]:
+            break
+        console.get_other_console().print(
+            "Maximum duration must be at least the minimum, or 0 for no limit."
+        )
+    out["length_max"] = maximum
     answer = promptClasses.batchConverter(
         *[
-            {
-                "type": "input",
-                "name": "length_min",
-                "message": "min length: ",
-                "option_instruction": """
-Min length of media to download in seconds
-This only applies to videos
-Enter 0 to disable
-""",
-                "default": str(data.get_min_length()),
-                "filter": lambda x: int(x) if x != "None" else 0,
-            },
-            {
-                "type": "input",
-                "name": "length_max",
-                "message": "max length: ",
-                "option_instruction": """
-Max length of media to download in seconds
-This only applies to videos
-Enter 0 to disable
-""",
-                "default": str(data.get_max_length()),
-                "filter": lambda x: int(x) if x != "None" else 0,
-            },
             {
                 "type": "list",
                 "name": "auto_resume",
@@ -222,12 +241,30 @@ Enter 0 to disable
                 "default": data.get_nfo(),
                 "choices": [Choice(True, "Yes"), Choice(False, "No")],
             },
+            {
+                "type": "number",
+                "name": "max_post_count",
+                "message": "Maximum media items per creator (0 for no limit)",
+                "option_instruction": "Keep the newest items after filtering.",
+                "default": max(0, data.get_max_post_count()),
+                "min_allowed": 0,
+                "validate": EmptyInputValidator(),
+            },
         ],
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
     out.update(answer)
     return _apply_config_updates(out)
+
+
+def _live_fields():
+    """The live_options asked for: (key, label, current value)."""
+    return (
+        ("save_location", "root folder", data.get_live_save_location()),
+        ("dir_format", "folder format", data.get_live_dirformat()),
+        ("file_format", "filename format", data.get_live_fileformat()),
+    )
 
 
 def _is_valid_save_location(text):
@@ -237,7 +274,6 @@ def _is_valid_save_location(text):
 
 
 def file_config():
-    out = {}
     answer = promptClasses.batchConverter(
         *[
             {
@@ -315,12 +351,33 @@ def file_config():
                 ],
                 "option_instruction": "Truncation is based on operating system",
             },
+            {
+                "type": "list",
+                "name": "filename_collision",
+                "message": "If a different file already has this name",
+                "default": str(data.get_filename_collision()).lower(),
+                "choices": [
+                    Choice("media_id", "Keep both using a unique name"),
+                    Choice("overwrite", "Keep the larger file"),
+                ],
+            },
+            *[
+                {
+                    "type": "input",
+                    "name": f"live_{key}",
+                    "message": f"Live recording {label} (blank for default)",
+                    "default": default,
+                }
+                for key, label, default in _live_fields()
+            ],
         ],
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
-    out.update(answer)
-    return _apply_config_updates(out)
+    answer["live_options"] = {
+        key: answer.pop(f"live_{key}") for key, _label, _default in _live_fields()
+    }
+    return _apply_config_updates(answer)
 
 
 def binary_config():
@@ -434,7 +491,7 @@ def cdm_config():
         more_instruction=prompt_strings.CONFIG_MENU,
     )
     out.update(answer)
-    return _apply_config_updates(out)
+    return _apply_config_updates(out, section="cdm_options")
 
 
 def performance_config():
@@ -577,7 +634,6 @@ def content_config():
 
 
 def advanced_config() -> dict:
-    out = {}
     # select the rule an alias such as "dc" picks, listed by the name the menu
     # saves (digitalcriminals as "digital"), and offer it even if
     # OFSC_DYNAMIC_OPTIONS leaves it out (#226)
@@ -592,6 +648,17 @@ def advanced_config() -> dict:
             dynamic_choices.append(menu_name(rule))
     if dynamic_rule not in dynamic_choices:
         dynamic_choices.append(dynamic_rule)
+    hash_mode = data.get_hash()
+    hash_choices = [
+        Choice(True, "Hash Files and Remove Files"),
+        Choice(False, "Hash Files, but do not remove"),
+        Choice("off", "Don't Hash Files"),
+        Choice(None, "Use OFSC_HASHED_DEFAULT (don't hash if unset)"),
+    ]
+    # Keep legacy values like "false" or 1 selected. Both would otherwise
+    # become True on Enter (1 compares equal to True), enabling deletion.
+    if hash_mode is not None and not isinstance(hash_mode, bool) and not data.hash_is_off(hash_mode):
+        hash_choices.append(Choice(hash_mode, "Keep the existing setting"))
     new_settings = promptClasses.batchConverter(
         *[
             {
@@ -708,12 +775,8 @@ If value is 'None' or '0' no logs will be touched
                 "type": "list",
                 "name": "remove_hash_match",
                 "message": "Remove Files by matching hashes",
-                "default": data.get_hash(),
-                "choices": [
-                    Choice(True, "Hash Files and Remove Files"),
-                    Choice(False, "Hash Files, but do not remove"),
-                    Choice(None, "Don't Hash Files"),
-                ],
+                "default": hash_mode,
+                "choices": hash_choices,
             },
             {
                 "type": "list",
@@ -738,8 +801,7 @@ If value is 'None' or '0' no logs will be touched
         altx=funct,
         more_instruction=prompt_strings.CONFIG_MENU,
     )
-    out.update(new_settings)
-    return _apply_config_updates(out)
+    return _apply_config_updates(new_settings, section="advanced_options")
 
 
 # the response type prompts, in menu order: (key in the responsetype map, what

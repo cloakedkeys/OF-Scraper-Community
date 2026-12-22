@@ -430,6 +430,27 @@ def test_failed_rebuild_on_a_plain_connection_leaves_no_trace(tmp_path):
     assert rows(db, "others", OTHER_COLS) == OTHERS
 
 
+def test_failed_download_update_rolls_back_the_api_fields(tmp_path):
+    db = tmp_path / "user_data.db"
+    who = dict(model_id=MODEL_ID, db_path=db)
+    asyncio.run(new_database(db))
+    item = scene.item(18, 11, preview=1, linked=0)
+    media.write_media_table_via_api_batch([item], **who)
+    cols = ["api_type", "media_type", "preview", "linked", "downloaded"]
+    assert rows(db, "medias", cols) == [("Timeline", "Images", 1, 0, None)]
+    item.responsetype = "archived"
+    media.update_media_table_via_api_batch([item], **who)
+    with contextlib.closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "CREATE TRIGGER stop_write BEFORE UPDATE OF downloaded ON medias "
+            "BEGIN SELECT RAISE(ABORT, 'test failure'); END"
+        )
+    item.responsetype = "pinned"
+    with pytest.raises(sqlite3.IntegrityError, match="test failure"):
+        asyncio.run(media.mark_media_as_downloaded(item, downloaded=True, **who))
+    assert rows(db, "medias", cols) == [("Archived", "Images", 1, 0, None)]
+
+
 def test_rebuild_keeps_views_on_the_table_working(tmp_path):
     db = tmp_path / "user_data.db"
 
@@ -536,6 +557,12 @@ COPIED = {
     "products": (PRODUCT_COLS, PRODUCTS),
     "others": (OTHER_COLS, OTHERS),
     "stories": (STORY_COLS, STORIES),
+    "livestreams": (
+        ["stream_id", "text", "price", "paid", "created_at", "finished_at",
+         "duration", "views_count", "model_id"],
+        [(70, "one", 10, 1, "2026-01-01", "2026-01-02", 60, 5, MODEL_ID),
+         (71, "", 0, 1, "2026-01-03", None, None, None, MODEL_ID)],
+    ),
     "messages": (MESSAGE_COLS, MESSAGES),
 }
 

@@ -42,6 +42,7 @@ Every key `config.json` holds, in the order the file is written (`ofscraper/util
 | [`live_options.dir_format`](#live_optionsdir_format) | **Default:** `""` |
 | [`live_options.file_format`](#live_optionsfile_format) | **Default:** `""` |
 | [`type_options`](#type_options) | **Default:** `{}` |
+| [`creator_options`](#creator_options) | **Default:** `{}` |
 | [`download_options.filter`](#download_optionsfilter) | **Default:** `["Images", "Audios", "Videos"]` · **CLI:** `--mediatype` · **Env:** [`FILTER_DEFAULT`](env.md#filter_default) |
 | [`download_options.auto_resume`](#download_optionsauto_resume) | **Default:** `true` · **CLI:** `--no-auto-resume` · **Env:** [`RESUME_DEFAULT`](env.md#resume_default) |
 | [`download_options.system_free_min`](#download_optionssystem_free_min) | **Default:** `0` · **CLI:** `system_free_min` · **Env:** [`SYSTEM_FREEMIN_DEFAULT`](env.md#system_freemin_default) |
@@ -55,7 +56,7 @@ Every key `config.json` holds, in the order the file is written (`ofscraper/util
 | [`cdm_options.key-mode-default`](#cdm_optionskey-mode-default) | **Default:** `"manual"` · **CLI:** `--key-mode` · **Env:** [`KEY_DEFAULT`](env.md#key_default), [`KEY_OPTIONS`](env.md#key_options) |
 | [`performance_options.download_sems`](#performance_optionsdownload_sems) | **Default:** `6` · **CLI:** `--downloadsem` · **Env:** [`DOWNLOAD_SEM_DEFAULT`](env.md#download_sem_default) |
 | [`performance_options.download_limit`](#performance_optionsdownload_limit) | **Default:** `0` · **CLI:** `--download-limit` · **Env:** [`DOWNLOAD_LIMIT_DEFAULT`](env.md#download_limit_default) |
-| [`content_filter_options.block_ads`](#content_filter_optionsblock_ads) | **Default:** `false` · **Env:** [`BLOCKED_ADS_DEFAULT`](env.md#blocked_ads_default) |
+| [`content_filter_options.block_ads`](#content_filter_optionsblock_ads) | **Default:** `false` · **CLI:** `--block-ads` · **Env:** [`BLOCKED_ADS_DEFAULT`](env.md#blocked_ads_default) |
 | [`content_filter_options.file_size_max`](#content_filter_optionsfile_size_max) | **Default:** `0` · **CLI:** `--size-max` · **Env:** [`FILE_SIZE_MAX_DEFAULT`](env.md#file_size_max_default) |
 | [`content_filter_options.file_size_min`](#content_filter_optionsfile_size_min) | **Default:** `0` · **CLI:** `--size-min` · **Env:** [`FILE_SIZE_MIN_DEFAULT`](env.md#file_size_min_default) |
 | [`content_filter_options.length_max`](#content_filter_optionslength_max) | **Default:** `0` · **CLI:** `--length-max` · **Env:** [`MAX_LENGTH_DEFAULT`](env.md#max_length_default) |
@@ -123,6 +124,20 @@ Per-type folder and file name overrides at the top level of `config.json`. Each 
 - **Fansly & validation:** On Fansly a `Fansly` folder is added to an override `save_location` unless the templates use `{site_name}` (or `{sitename}`). Override `save_location` values support a leading `~` and `{configpath}`/`{config_path}`, `{profile}`, `{home_directory}`/`{home}` and `{save_location}`/`{root}` placeholders. Unknown placeholders, unrecognised keys, duplicate entries for the same type (last wins), and invalid entries/fields/values (removed) are logged at startup. `ofscraper doctor` checks each override save folder, and the free-space limit is checked on the disk each file is saved on.
 
 Example: `{"videos": {"save_location": "E:/videos"}, "text": {"file_format": "{post_id}.{ext}"}}`.
+
+### `creator_options`
+
+**Default:** `{}` · **Read by:** `get_creator_options()` in `ofscraper/utils/config/data.py`
+
+Folder and file name overrides for one creator, at the top level of `config.json`. Each value is an object with any of `save_location`, `dir_format` and `file_format`, the fields `type_options` takes.
+
+- **Keys:** The creator's username, matched without regard to case, or their account ID. The ID keeps working when they rename; an entry under it wins over one under the username. The file is shared by both sites, so a username entry applies to that name on OnlyFans and on Fansly.
+- **Precedence:** A creator's entry wins over `type_options`, which wins over `file_options`, field by field: a field the entry leaves out comes from the next one.
+- **Livestreams:** Only `save_location` applies to recordings, before the one in `type_options.livestreams` and `live_options`. Their folder and file names come from those two.
+- **Existing files:** Files already downloaded stay where they are. `ofscraper rename_to_format` moves them to the new names.
+- **Validation:** As for `type_options`: a `Fansly` folder is added to `save_location` on Fansly unless the templates use `{site_name}`, the same placeholders work in `save_location`, unknown placeholders are logged at startup, and the free-space limit and `ofscraper doctor` cover each folder.
+
+Example: `{"creator_username": {"dir_format": "{model_username}/{year}"}, "123456": {"save_location": "E:/other"}}`.
 
 ## `file_options`
 
@@ -234,7 +249,7 @@ When true, a leftover `.part` file is resumed with an HTTP range request. When f
 
 **Default:** `0` · **CLI override:** `system_free_min` · **Env default:** [`SYSTEM_FREEMIN_DEFAULT`](env.md#system_freemin_default) · **Read by:** `get_system_freesize()` in `ofscraper/utils/config/data.py`
 
-The minimum free disk space. Once free space drops below it, scraping of further post areas stops with the message "Space min has been reached". It accepts bytes or a size string such as `10GB`. 0 disables the check. Space is measured on the disk that holds `save_location`, and before each download on the disk of the folder it's saved under (a `type_options` entry can set another), or on `OFSC_DISK_SPACE_CHECK_PATH` when that is set. The temporary folder (`temp_dir`) isn't checked. There is no CLI option for it.
+The minimum free disk space. Once free space drops below it, scraping of further post areas stops with the message "Space min has been reached". It accepts bytes or a size string such as `10GB`. 0 disables the check. Space is measured on the disk that holds `save_location`, and before each download on the disk of the folder it's saved under (a `type_options` or `creator_options` entry can set another), or on `OFSC_DISK_SPACE_CHECK_PATH` when that is set. The temporary folder (`temp_dir`) isn't checked. There is no CLI option for it.
 
 ### `download_options.max_post_count`
 
@@ -306,9 +321,9 @@ The maximum download speed in bytes per second, shared across downloads. It acce
 
 ### `content_filter_options.block_ads`
 
-**Default:** `false` · **Env default:** [`BLOCKED_ADS_DEFAULT`](env.md#blocked_ads_default) · **Read by:** `get_block_ads()` in `ofscraper/utils/config/data.py`
+**Default:** `false` · **CLI override:** `--block-ads` · **Env default:** [`BLOCKED_ADS_DEFAULT`](env.md#blocked_ads_default) · **Read by:** `get_block_ads()` in `ofscraper/utils/config/data.py`
 
-When true, posts whose text matches a built-in advertising regex (#ad, giveaway, shoutout, promo and similar) are excluded. This is added on top of any `--neg-filter` patterns. The `-ba`/`--block-ads` flag turns it on for one run.
+When true, posts whose text matches a built-in advertising regex (#ad, giveaway, shoutout, promo and similar) are excluded. This is added on top of any `--neg-filter` patterns. Free messages with up to three files are also excluded when they tag or link to another creator, or were sent after your subscription ended. Timeline posts and paid messages that tag someone are kept. The `-ba`/`--block-ads` flag turns it on for one run.
 
 ### `content_filter_options.file_size_max`
 
@@ -385,7 +400,7 @@ The root folder for in-progress (`.part`) downloads. It is laid out with `dir_fo
 
 **Default:** `null` · **Env default:** [`HASHED_DEFAULT`](env.md#hashed_default) · **Read by:** `get_hash()` in `ofscraper/utils/config/data.py`
 
-`true` hashes every download and, after each creator finishes, deletes later files whose hash matches an earlier file for the same creator and media type, keeping the first copy. A file is deleted only if its content still matches the kept file. Files shared by several posts, and per-post copies under `--allow-dupes`, are left alone. The first run with it on also removes duplicates recorded by earlier runs. For each removed copy, the database then points to the kept file. Nothing is removed in a text-only run, from the check table, or once a stop is requested. Only `true` deletes (via `OFSC_HASHED_DEFAULT`: `true`, `1`, `yes` or `on`). `false` only records hashes; `null` skips hashing.
+`true` hashes every download and, after each creator finishes, deletes later files whose hash matches an earlier file for the same creator and media type, keeping the first copy. A file is deleted only if its content still matches the kept file. Files shared by several posts, and per-post copies under `--allow-dupes`, are left alone. The first run with it on also removes duplicates recorded by earlier runs. For each removed copy, the database then points to the kept file. Nothing is removed in a text-only run, from the check table, or once a stop is requested. `false` only records hashes. `"off"` (Don't Hash Files) skips hashing even when `OFSC_HASHED_DEFAULT` is set. A missing key or `null` uses `OFSC_HASHED_DEFAULT` at runtime. Without that variable it skips hashing. Setting the variable to `true`, `1`, `yes` or `on` enables duplicate removal.
 
 ### `advanced_options.infinite_loop_action_mode`
 
@@ -455,7 +470,7 @@ An executable that runs once when the program finishes. It receives JSON on stdi
 
 **Default:** `null` · **Env default:** [`ALERT_SCRIPT_DEFAULT`](env.md#alert_script_default) · **Read by:** `get_alert_script()` in `ofscraper/utils/config/data.py`
 
-An executable that runs when something needs a person: the login is rejected (at the start or partway through a run), the free-space limit is reached, or a daemon pass fails. It receives JSON on stdin with `kind` (`login`, `disk_full` or `daemon_pass`), `message`, `site` and `profile`. Each kind is sent when it starts failing and again when it recovers, not on every daemon pass; `disk_full` recovers once every disk downloads are saved on (`save_location`'s and each `type_options` one's) is above the limit. The same alerts go to Discord at any `-dc`/`--discord` level except `OFF`. Supports a leading `~` and `{configpath}`/`{config_path}`, `{profile}`, `{home_directory}`/`{home}` and `{save_location}`/`{root}` placeholders. The `--alert-script` option overrides it.
+An executable that runs when something needs a person: the login is rejected (at the start or partway through a run), the free-space limit is reached, or a daemon pass fails. It receives JSON on stdin with `kind` (`login`, `disk_full` or `daemon_pass`), `message`, `site` and `profile`. Each kind is sent when it starts failing and again when it recovers, not on every daemon pass; `disk_full` recovers once every disk downloads are saved on (`save_location`'s and each `type_options` and `creator_options` one's) is above the limit. The same alerts go to Discord at any `-dc`/`--discord` level except `OFF`. Supports a leading `~` and `{configpath}`/`{config_path}`, `{profile}`, `{home_directory}`/`{home}` and `{save_location}`/`{root}` placeholders. The `--alert-script` option overrides it.
 
 ### `script_options.naming_script`
 

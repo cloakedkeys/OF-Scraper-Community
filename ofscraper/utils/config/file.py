@@ -1,7 +1,12 @@
+import errno
 import json
 import logging
+import os
 import pathlib
 import re
+import secrets
+import stat
+import time
 
 from humanfriendly import InvalidSize, parse_size
 
@@ -27,11 +32,7 @@ def make_config(config=False):
         config = json_loads(config)
 
     p = pathlib.Path(common_paths.get_config_path())
-    if not p.parent.is_dir():
-        p.parent.mkdir(parents=True, exist_ok=True)
-
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(json.dumps(config, indent=4))
+    write_config(config)
     # looked up here: console imports settings, which imports this module
     console_.get_shared_console().print(f"config file created at {escape_text(p)}")
 
@@ -106,11 +107,49 @@ def write_config(updated_config):
     if isinstance(updated_config, str):
         updated_config = json_loads(updated_config)
     updated_config = unwrap(updated_config)
-    p = common_paths.get_config_path()
-    if not p.parent.is_dir():
-        p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(json.dumps(updated_config, indent=4))
+    text = json.dumps(updated_config, indent=4)
+    path = pathlib.Path(common_paths.get_config_path()).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Keep the previous config intact until a complete sibling is ready. A new
+    # file gets the usual mode (0666 less the umask), so health checks running
+    # as another user can read it.
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if path.exists():
+            # Replacement only checks the directory's permissions. Require
+            # write access to the old file too, without truncating it.
+            fd = os.open(path, os.O_WRONLY)
+            try:
+                temporary.chmod(stat.S_IMODE(os.fstat(fd).st_mode))
+            finally:
+                os.close(fd)
+        try:
+            _replace(temporary, path)
+        except OSError as error:
+            if error.errno != errno.EBUSY:
+                raise
+            # config.json is a mount point of its own (a container with only
+            # this file mounted), which can be written but not replaced
+            path.write_text(text, encoding="utf-8")
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _replace(source, target):
+    # On Windows a reader can hold the file open for a moment
+    for attempt in range(5):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.01 * (attempt + 1))
 
 
 # where database_url has been written: its older top-level name, then its own
@@ -163,14 +202,18 @@ def log_notes():
         log.warning(_notes.pop(0))
 
 
+# sections whose settings are in named entries: a type, or a creator
+ENTRY_SECTIONS = ("type_options.", "creator_options.")
+
+
 def _leaves(config, prefix=""):
     """{"key", "section.key" or "type_options.type.key": value} for a
-    config's settings. Only sections and type_options entries are opened: a
-    setting that holds an object by mistake stays one value."""
+    config's settings. Only sections and the entries of ENTRY_SECTIONS are
+    opened: a setting that holds an object by mistake stays one value."""
     out = {}
     for key, value in config.items():
         # an empty section is kept, so one nothing reads is named too
-        if isinstance(value, dict) and value and prefix in ("", "type_options."):
+        if isinstance(value, dict) and value and prefix in ("", *ENTRY_SECTIONS):
             out.update(_leaves(value, f"{prefix}{key}."))
         else:
             out[f"{prefix}{key}"] = value
@@ -185,6 +228,11 @@ def rewrite_notes(old, new, defaults, reads):
     """
     notes = []
     new_leaves, default_leaves = _leaves(new), _leaves(defaults)
+    # not told by its dots: a username can have some
+    entries = {
+        f"{section}{name}" for section in ENTRY_SECTIONS
+        if isinstance(old.get(section[:-1]), dict) for name in old[section[:-1]]
+    }
     for path, value in _leaves(old).items():
         # has its own warning, without the address (it holds a password)
         if path in DATABASE_URL_PATHS:
@@ -196,12 +244,12 @@ def rewrite_notes(old, new, defaults, reads):
                 f'config.json: "{path}" should hold settings but holds'
                 f" {_json_type(value)}, so its settings were reset to the defaults"
             )
-        elif path not in new_leaves and path.startswith("type_options.") and path.count(".") == 1:
+        elif path not in new_leaves and path in entries:
             notes.append(
                 f'config.json: "{path}" should hold settings (save_location, dir_format,'
                 f" file_format) but holds {_json_type(value)}, so it was removed"
             )
-        elif path not in new_leaves and path.startswith("type_options.") and path in reads:
+        elif path not in new_leaves and path.startswith(ENTRY_SECTIONS) and path in reads:
             notes.append(
                 f'config.json: "{path}" should be text but holds {_json_type(value)},'
                 " so it was removed"
