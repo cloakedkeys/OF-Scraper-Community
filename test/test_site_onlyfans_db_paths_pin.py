@@ -123,6 +123,10 @@ EXPECTED_ROWS = {
     ),
     "schema_flags": (["flag_name", "flag_value"], [(f, "1") for f in FLAGS]),
     "stories": (POST_COLS + ["highlight_id"], []),
+    "livestreams": (
+        ["id", "stream_id", "text", "price", "paid", "created_at", "finished_at", "model_id"],
+        [],
+    ),
 }
 
 

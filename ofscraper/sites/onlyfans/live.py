@@ -161,6 +161,48 @@ class _Recorded:
         self.next_started = None not in (before, now) and before != now
         return not self.next_started
 
+    async def save(self, account_id, stopped: bool):
+        """Save the stream's details in the creator's database, as a post's are. Never
+        raises: the recording is what matters.
+
+        Asked while it's on, and once more now: OnlyFans has nothing more to say about a
+        stream that's over (streams/{id} answers 404)."""
+        ended = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        try:
+            details = await self.details()
+            if not details.get("id"):
+                log.debug(f"{self._username}: no stream details to save")
+                return
+            now = {} if self.next_started else await active_stream(self._session, self._username)
+            if now.get("id") == details["id"]:
+                details = {**details, **now}
+            # recording can stop before the stream does: then when it ends isn't known
+            still_on = (stopped and not self.next_started) or stream_is_active(details if now else {})
+            finished = details.get("finishedAt") or (None if still_on else ended)
+            # a thread: the backup of an existing database is a plain file copy
+            await asyncio.to_thread(
+                asyncio.run, _save_details(details, finished, int(account_id), self._username)
+            )
+        except Exception as e:
+            log.warning(f"{self._username}: couldn't save the livestream's details in the database: {e}")
+            log.debug("", exc_info=True)
+
+
+async def _save_details(details: dict, finished, model_id: int, username: str):
+    import ofscraper.classes.of.posts as posts_
+    import ofscraper.db.operations as operations
+    import ofscraper.db.operations_.livestreams as livestreams
+
+    # the text is cleaned as a post's is; rawDescription is the one without HTML
+    text = details.get("rawDescription") or details.get("description") or ""
+    post = posts_.Post({"id": details["id"], "rawText": text, "text": text}, model_id, username, "streams")
+    await operations.table_init_create(model_id=model_id, username=username)
+    price = details.get("price") or 0
+    await livestreams.save_livestream(
+        details["id"], post.db_text, price, not price or details.get("isOpened") is not False,
+        details.get("startedAt"), finished, model_id=model_id, username=username,
+    )
+
 
 async def _list_members(names) -> list:
     """Members of custom lists or built-in subscription lists, read strictly."""
@@ -663,13 +705,18 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                     **kwargs,
                 )
 
-            async def record_streams(stream: dict, stop_event: asyncio.Event, auth: dict) -> list:
+            async def record_streams(stream: dict, stop_event: asyncio.Event, auth: dict, saving: list) -> list:
                 """Record what's on, and the streams the creator starts right after it, each in its own file."""
                 saved = []
                 while True:
                     recorded = _Recorded(checks, stream["username"])
                     try:
-                        saved += await record_stream(stream, stop_event, auth, recorded.same) or []
+                        files = await record_stream(stream, stop_event, auth, recorded.same)
+                        if files:
+                            saved += files
+                            # alongside: the next stream may be on already
+                            saving.append(asyncio.ensure_future(
+                                recorded.save(stream["accountId"], stop_event.is_set())))
                     except Exception as e:
                         if not saved:
                             raise
@@ -714,8 +761,12 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
 
                 username = stream["username"]
                 auth = auth_file.read_auth()
+                saving = []
                 try:
-                    saved = await record_streams(stream, stop_event, auth)
+                    try:
+                        saved = await record_streams(stream, stop_event, auth, saving)
+                    finally:
+                        await asyncio.gather(*saving)
                     shared.warn_streak(streaks, f"join {stream['accountId']}")
                     if saved:
                         saved = await to_mp4(stream, saved)

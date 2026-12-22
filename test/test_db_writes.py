@@ -452,6 +452,10 @@ COPIED = {
     "products": (PRODUCT_COLS, PRODUCTS),
     "others": (OTHER_COLS, OTHERS),
     "stories": (STORY_COLS, STORIES),
+    "livestreams": (
+        ["stream_id", "text", "price", "paid", "created_at", "finished_at", "model_id"],
+        [(70, "one", 10, 1, "2026-01-01", "2026-01-02", MODEL_ID), (71, "", 0, 1, "2026-01-03", None, MODEL_ID)],
+    ),
     "messages": (MESSAGE_COLS, MESSAGES),
 }
 
