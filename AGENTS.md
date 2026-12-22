@@ -22,7 +22,7 @@ Community fixes for the GUI patch go to `cjb900/OF-Scraper-GUI`.
 7. **Check for a library or API before building a feature from scratch.** Look first at the standard library and the dependencies already in `pyproject.toml`, then at other maintained libraries. Read the installed version's API or current docs instead of relying on memory. If nothing fits, say in the PR what you checked and why. Ask a maintainer before adding a dependency, and check its license, upkeep and size.
 
 ## Setup
-- **Python:** `requires-python` is `>=3.11`, with no upper bound on purpose: with one, pip on a newer Python silently installs the newest old release without a bound (2.6.4.1, from 2023) instead of failing. CI tests on 3.11 (the minimum) and 3.15.2, the newest supported version. On 3.15, lz4 has no wheels and builds from source, so a C compiler is needed (MSVC on Windows).
+- **Python:** `requires-python` is `>=3.11`, with no upper bound on purpose: with one, pip on a newer Python silently installs the newest old release without a bound (2.6.4.1, from 2023) instead of failing. CI tests on 3.11 (the minimum) and 3.15.2, the newest supported version.
 - **Environment:** `uv sync --python 3.15 --extra test` (or `--python 3.11` for the minimum) creates `.venv` from `uv.lock`. Don't change `uv.lock` unless you're changing dependencies; when you do, use `uv lock -P <package>` rather than a full upgrade.
 - **Parallel work:** use git worktrees, one per branch (e.g. `../ofs-wt/<name>`). Run code from a worktree with `PYTHONPATH=.` and the main checkout's venv.
 

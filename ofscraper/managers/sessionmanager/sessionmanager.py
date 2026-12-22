@@ -37,7 +37,6 @@ from ofscraper.managers.sessionmanager.cert import (
     create_custom_ssl_context,
     load_certifi_if_no_ca_certs,
 )
-from ofscraper.utils.auth.utils.warning.print import print_auth_warning
 from ofscraper.utils.logs.utils.sensitive import hide_link, hide_links
 
 # Constants for request actions
@@ -206,9 +205,8 @@ class SessionSleep:
         self._last_date = arrow.now()
         self._last_error = arrow.get(0)
         self._last_raise = arrow.now()
-        self._last_request_time = arrow.get(
-            0
-        )  # <-- NEW: Tracks when the API was last hit
+        # When the API was last called
+        self._last_request_time = arrow.get(0)
         # One asyncio.Lock per event loop: ofscraper runs async code in several
         # loops, and a single asyncio.Lock binds to the first loop that waits on it
         self._alocks = {}
@@ -553,7 +551,12 @@ class sessionManager:
         if (arrow.now() - self._last_auth_warn_date).total_seconds() > of_env.getattr(
             "AUTH_WARNING_TIMEOUT"
         ):
-            print_auth_warning(E)
+            status = getattr(E, "status", None) or E.response.status_code
+            # names what to check, never the login itself: this runs unattended
+            self._log.warning(
+                f"{sites.site_name()} refused a request (HTTP {status}). If this"
+                " keeps happening, check the login in auth.json and the dynamic rule"
+            )
             self._last_auth_warn_date = arrow.now()
 
     def _handle_error(self, E: Exception, exceptions: list, sent_at=None):

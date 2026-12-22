@@ -299,6 +299,34 @@ def test_a_stream_that_cant_be_joined_warns_once_and_is_tried_again(monkeypatch,
     assert caplog.text.count("creator_a: couldn't join the livestream: no edge") == 1
 
 
+@pytest.mark.parametrize("answer, reason", [
+    ({"isActive": True, "price": 10, "isOpened": False}, "this stream costs $10 to join"),
+    ({"isActive": True, "price": 7.5, "isOpened": False}, "this stream costs $7.50 to join"),
+    # paid for, free, or no usable answer: the refusal itself is all there is to say
+    ({"isActive": True, "price": 10, "isOpened": True}, "refused"),
+    ({"isActive": True, "price": 0, "isOpened": False}, "refused"),
+    ({"isActive": True}, "refused"),
+    ([], "refused"),
+])
+def test_a_stream_that_isnt_paid_for_says_what_it_costs(monkeypatch, onlyfans_settings, caplog, answer, reason):
+    onlyfans_settings(live=True)
+    client = Client(Response(200, answer))
+    install_session(monkeypatch, client)
+
+    async def online(c, checks=None):
+        return [{"accountId": 1, "username": "creator_a"}]
+
+    async def capture(c, **kwargs):
+        raise live_agora.NotJoined("refused")
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", capture)
+    with caplog.at_level("WARNING", logger="shared"):
+        asyncio.run(live.run(False, asyncio.Event()))
+    assert f"creator_a: couldn't join the livestream: {reason}" in caplog.text
+    assert len(client.urls) == 1
+
+
 # ------------------------------------------------------------------ search, caching & logging
 
 def serve_models(monkeypatch, fake_get_models, by_name=None, lists=None, expired=()):
@@ -317,7 +345,7 @@ def serve_models(monkeypatch, fake_get_models, by_name=None, lists=None, expired
     async def expired_subs(*_, **kwargs):
         return list(expired)
 
-    async def members(names):
+    async def members(names, **kwargs):
         return [u for n in names or () for u in (lists or {}).get(n, [])]
 
     async def no_retriever(*_, **__):
@@ -1526,3 +1554,18 @@ def test_mark_read_runs_only_while_watching_and_stops_with_it(monkeypatch, onlyf
     monkeypatch.setattr(shared.LiveWatcher, "run", watching)
     asyncio.run(live.run(watch))
     assert seen == ([(["creator_a"], "UA/1"), "stopped"] if started else [])
+
+
+def test_live_exclusions_need_every_list_and_compare_ids_as_text(monkeypatch, onlyfans_settings):
+    onlyfans_settings(live=True, usernames=None, excluded_username=None, blacklist=["omit"])
+    asked = []
+
+    async def members(names, **kwargs):
+        asked.append(kwargs)
+        return [{"id": "1"}]
+
+    monkeypatch.setattr(live, "_list_members", members)
+    models = [SimpleNamespace(id=1, name="a", model={}), SimpleNamespace(id=2, name="b", model={})]
+    targets, _, _ = asyncio.run(live._resolve_target_creators(None, None, True, False, models, {}))
+    assert [t["accountId"] for t in targets] == [2]
+    assert asked == [{"require_all": True}]
