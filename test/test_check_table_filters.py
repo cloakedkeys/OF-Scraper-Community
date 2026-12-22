@@ -76,6 +76,27 @@ def _drive(rows, steps, *, post_rows=None, size=(245, 60)):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("size", [(80, 24), (100, 30)])
+def test_media_table_has_room_for_one_row(table_env, size):
+    async def steps(app, pilot):
+        assert app.table.region.height > app.table.header_height
+        await pilot.resize_terminal(150, 48)
+        assert not app.screen.has_class("-compact")
+        await pilot.resize_terminal(*size)
+        assert app.table.region.height > app.table.header_height
+
+    _drive([_row(i) for i in range(100)], steps, size=size)
+
+
+def test_compact_page_buttons_keep_their_narrow_width(table_env):
+    async def steps(app, pilot):
+        assert app.screen.has_class("-compact")
+        widths = {btn.styles.min_width.value for btn in app.query(".page_btn")}
+        assert widths == {3}
+
+    _drive([_row(i) for i in range(100)], steps, size=(80, 24))
+
+
 @pytest.mark.usefixtures("table_env")
 def test_username_cell_semicolon_copies_to_filter():
     async def steps(app, pilot):
@@ -119,6 +140,50 @@ def test_response_cell_semicolon_selects_its_option():
     _drive([rows[0]], steps)
 
 
+def test_unknown_response_shortcut_keeps_all_types_selected(table_env):
+    async def steps(app, pilot):
+        options = app.query_one("#responsetype").query_one(SelectionList)
+        app.table.move_cursor(row=0, column=app.table.ordered_columns_keys.index("responsetype"))
+        app.table.focus()
+        await pilot.press(";")
+        app.filter_table()
+        assert len(options.selected) == options.option_count
+        assert app.table.row_count == 2
+
+    _drive([_row(1, responsetype="Unknown"), _row(2)], steps)
+
+
+def test_purchased_visible_with_all_post_types_selected(table_env):
+    from ofscraper.classes.of.posts import Post
+
+    kind = Post(
+        {"id": 5, "responseType": "purchased", "media": []},
+        1,
+        "a_creator",
+        purchased=True,
+    ).responsetype
+    rows = [_row(1), _row(2, responsetype=kind)]
+
+    async def steps(app, pilot):
+        posts = [dict(row, new_media=1) for row in rows]
+        app.post_data = posts
+        app._post_filter_runner()
+        assert (len(app._filtered_rows), len(app._filtered_post_rows)) == (2, 2)
+
+    _drive(rows, steps)
+
+
+def test_purchased_alone_shows_only_purchased_rows(table_env):
+    rows = [_row(1), _row(2, responsetype="Purchased")]
+
+    async def steps(app, pilot):
+        app.query_one("#responsetype").update_table_val("purchased")
+        app.filter_table()
+        assert [row["index"] for row in app._filtered_rows] == [2]
+
+    _drive(rows, steps)
+
+
 @pytest.mark.usefixtures("table_env")
 def test_response_filter_lists_every_type_checked_in_order():
     async def steps(app, pilot):
@@ -126,16 +191,70 @@ def test_response_filter_lists_every_type_checked_in_order():
         values = [options.get_option_at_index(i).value for i in range(options.option_count)]
         assert values == [
             "Timeline", "Archived", "Pinned", "Streams", "Stories", "Highlights",
-            "Messages",
+            "Messages", "Purchased",
         ]
         assert options.selected == values
         assert [options.get_option_at_index(i).id for i in range(options.option_count)] == [
             "responsetype_timeline", "responsetype_archived", "responsetype_pinned",
             "responsetype_stream", "responsetype_stories", "responsetype_highlights",
-            "responsetype_message",
+            "responsetype_message", "responsetype_purchased",
         ]
 
     _drive([_row(1)], steps)
+
+
+def test_check_sort_options_set_initial_view(table_env, monkeypatch):
+    from ofscraper.utils.args.parse.commands.post import post_check
+
+    params, _ = post_check.main(
+        args=["--url", "a_creator", "--media-sort", "price", "--media-desc"],
+        standalone_mode=False,
+        prog_name="post_check",
+    )
+    monkeypatch.setattr(table_app.settings, "get_settings", lambda: _Settings(**params))
+
+    async def steps(app, pilot):
+        assert (app.media_sort.key, app.media_sort.reverse) == ("price", True)
+        assert [row.key.value for row in app.table.ordered_rows] == ["2", "1"]
+        assert app.table.columns["price"].label.plain.strip() == "Price ▼"
+
+        app.query_one("#clear_filters").press()
+        await pilot.pause()
+        assert [row.key.value for row in app.table.ordered_rows] == ["1", "2"]
+        assert app.table.columns["number"].label.plain.strip() == "Number ▲"
+        assert app.table.columns["price"].label.plain.strip() == "Price"
+
+    _drive([_row(1, price="1.00"), _row(2, price="2.00")], steps)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mediasort": "date"},  # the main menu's --media-sort
+        {"db_sort": "posted_at"},  # not a table column
+    ],
+)
+def test_an_unknown_sort_key_falls_back_to_number(table_env, monkeypatch, options):
+    monkeypatch.setattr(table_app.settings, "get_settings", lambda: _Settings(**options))
+
+    async def steps(app, pilot):
+        assert app.media_sort.key == "number"
+        assert [row.key.value for row in app.table.ordered_rows] == ["1", "2"]
+
+    _drive([_row(1), _row(2)], steps)
+
+
+def test_clearing_filters_keeps_the_cart_table(table_env):
+    async def steps(app, pilot):
+        app.action_select_all_filtered()
+        app.update_cart_table()
+        cart = app.query_one("#cart_data_table")
+        assert cart.row_count == 2
+        app.query_one("#clear_filters").press()
+        await pilot.pause()
+        assert cart.row_count == 2
+
+    _drive([_row(1), _row(2)], steps)
 
 
 @pytest.mark.usefixtures("table_env")
@@ -172,6 +291,18 @@ def test_length_filter_includes_bounds():
 # ----------------------------------------------------------------------
 
 
+def test_hidden_sidebar_does_not_block_other_tabs(table_env):
+    async def steps(app, pilot):
+        app.action_toggle_options_sidebar()
+        await pilot.pause()
+        assert await pilot.click("#post_tab")
+        await pilot.pause()
+        assert app.query_one(table_app.ContentSwitcher).current == "post_table_page"
+        assert app._active_page() == "post_table_page"
+
+    _drive([_row(1)], steps)
+
+
 def test_clear_filters_empties_the_username_box(table_env):
     async def steps(app, pilot):
         await pilot.press("ctrl+s")
@@ -197,11 +328,29 @@ def test_clear_filters_empties_the_username_box(table_env):
 # ----------------------------------------------------------------------
 
 
+def test_inspect_limits_to_selected_creator(table_env):
+    from textual.widgets import ContentSwitcher
+
+    rows = [
+        _row(1, username="first", post_id=33),
+        _row(2, username="first_extra", post_id=33),
+    ]
+
+    async def steps(app, pilot):
+        app.query_one(ContentSwitcher).current = "post_table_page"
+        await pilot.pause()
+        app.action_inspect_post_media()
+        assert [r["username"] for r in app._filtered_rows] == ["first"]
+
+    _drive(rows, steps, post_rows=[dict(r, new_media=1) for r in rows])
+
+
 def test_username_box_matches_part_of_a_name(table_env):
     cases = [
         ("first", ["first_creator"]),  # the start of a name
         ("ST_CRE", ["first_creator"]),  # the middle, any case
         (" creator ", ["first_creator", "second_creator"]),
+        (" =FIRST_CREATOR ", ["first_creator"]),
         ("first_creator", ["first_creator"]),  # a whole name still works
         ("nobody", []),
         ("", ["first_creator", "second_creator"]),
@@ -498,6 +647,31 @@ def test_saved_lengths_leave_zero_parts_empty(table_env):
     _drive_lenunits(steps)
 
 
+def test_extra_columns_shortcut_preserves_pending_audio_choice(table_env):
+    async def steps(app, pilot):
+        await pilot.press("v")
+        assert await pilot.click("#toggle_post_audio_cols")
+        await pilot.press("h")
+        assert "audios" in app.query_one("#post_columns_list", SelectionList).selected
+        assert "audios" not in app.column_prefs.post
+        await pilot.press("v")
+        assert "audios" in app.column_prefs.post
+
+    _drive([_row(1)], steps)
+
+
+def test_select_all_waits_for_apply(table_env):
+    async def steps(app, pilot):
+        app.action_open_columns_tab()
+        previous = list(app.column_prefs.post)
+        app._select_all_columns_ui()
+        assert app.column_prefs.post == previous
+        app.action_open_columns_tab()
+        assert "audios" in app.column_prefs.post
+
+    _drive([_row(1)], steps)
+
+
 def test_a_picked_length_leaves_zero_parts_empty(table_env):
     async def steps(app, pilot, field):
         field.update_table_val("0:01:30")
@@ -509,6 +683,22 @@ def test_a_picked_length_leaves_zero_parts_empty(table_env):
         assert not field.compare("0:02:00")
 
     _drive_lenunits(steps)
+
+
+def test_audio_toggle_does_not_change_post_date(table_env):
+    from ofscraper.classes.table.utils.names import POST_AUDIO_COLUMNS
+
+    async def steps(app, pilot):
+        selected = app.query_one("#post_columns_list", SelectionList)
+        previous = "post_date" in selected.selected
+        app._toggle_post_audio_columns()
+        assert ("post_date" in selected.selected) == previous
+        # and turning the audio columns off again leaves it too
+        app._toggle_post_audio_columns()
+        assert ("post_date" in selected.selected) == previous
+        assert not POST_AUDIO_COLUMNS & set(selected.selected)
+
+    _drive([_row(1)], steps)
 
 
 def test_a_two_part_length_fills_hours_and_minutes(table_env):
@@ -960,6 +1150,61 @@ def test_fractional_lengths_above_maximum_are_excluded(table_env):
         assert [r["index"] for r in app._filtered_rows] == [1]
 
     _drive(rows, steps, post_rows=[], size=(250, 60))
+
+
+def test_disabled_cache_does_not_claim_columns_were_saved(table_env, monkeypatch):
+    # table_env stubs cache reads. The cache writer is real.
+    monkeypatch.setattr(table_app.settings, "get_settings", lambda: _Settings(cached_disabled=True))
+
+    async def steps(app, pilot):
+        notices = []
+        app.notify = lambda msg, **kwargs: notices.append(msg)
+        app._save_columns_as_default()
+        assert "Column visibility saved as default" not in notices
+
+    _drive([_row(1)], steps)
+
+
+@pytest.mark.parametrize("reset", [True, False])
+@pytest.mark.parametrize("failure", ["rejected", "exception"])
+def test_column_write_failures_keep_session_layout_and_warn(
+    table_env, monkeypatch, tmp_path, reset, failure
+):
+    from diskcache import Cache
+
+    writes = []
+
+    def fail_write(self, key, value):
+        writes.append(key)
+        if failure == "exception":
+            raise OSError("cache unavailable")
+        return False
+
+    # Exercise the real cache wrapper, including its return value.
+    with Cache(str(tmp_path / "cache")) as disk:
+        monkeypatch.setattr(columns.cache, "cache", disk)
+        monkeypatch.setattr(columns.cache.common_paths, "getcachepath", lambda: disk.directory)
+        monkeypatch.setattr(Cache, "set", fail_write)
+
+        async def steps(app, pilot):
+            notices = []
+            app.notify = lambda msg, **kwargs: notices.append((msg, kwargs.get("severity")))
+            field = next(iter(columns.EXTRA_COLUMNS))
+            assert field in app.column_prefs.media
+            if reset:
+                app._reset_columns_ui()
+            else:
+                app.query_one("#media_columns_list", SelectionList).deselect(field)
+                app._save_columns_as_default()
+            assert field not in app.column_prefs.media
+            assert field not in app.table.ordered_columns_keys
+            assert writes == [columns.MEDIA_COLS_CACHE_KEY]
+            assert len(notices) == 1
+            message, severity = notices[0]
+            assert severity == "warning"
+            assert ("reset for this session" if reset else "applied for this session") in message
+
+        _drive([_row(1)], steps)
 
 
 def test_fractional_length_fills_integer_inputs(table_env):

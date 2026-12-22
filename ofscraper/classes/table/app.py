@@ -19,7 +19,7 @@ import ofscraper.utils.settings as settings
 from ofscraper.classes.table.compose import composer
 from ofscraper.classes.table.const import AMOUNT_PER_PAGE
 from ofscraper.classes.table.controllers import filters, info
-from ofscraper.classes.table.controllers.cart import CartController
+from ofscraper.classes.table.controllers.cart import CartController, post_key
 from ofscraper.classes.table.controllers.columns import ColumnPrefs
 from ofscraper.classes.table.controllers.pagination import Pager
 from ofscraper.classes.table.controllers.sorting import (
@@ -32,7 +32,7 @@ from ofscraper.classes.table.sections.table import get_post_styled, get_styled
 from ofscraper.classes.table.utils.lock import mutex
 from ofscraper.classes.table.utils.names import (
     PINNED_COLUMNS,
-    POST_EXTRA_COLUMNS,
+    POST_AUDIO_COLUMNS,
     get_input_names,
 )
 from ofscraper.commands.scraper.actions.download import stop
@@ -113,6 +113,9 @@ class InputApp(App):
         self.media_sort = SortState()
         self.post_sort = SortState("number")
         self.run()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.screen.set_class(event.size.width < 112 or event.size.height < 34, "-compact")
 
     def compose(self):
         # composer() is a generator, so errors come while it's iterated, not
@@ -227,7 +230,7 @@ class InputApp(App):
         elif btn_id in ["open_columns_main", "open_columns_post"]:
             self.action_open_columns_tab()
         elif btn_id == "apply_columns":
-            self._apply_columns_from_ui(return_to_prev=True, save=False)
+            self._apply_columns_from_ui(return_to_prev=True)
         elif btn_id == "save_default_columns":
             self._save_columns_as_default()
         elif btn_id == "toggle_post_audio_cols":
@@ -365,11 +368,10 @@ class InputApp(App):
         self.set_post_page()
         self.update_cart_table()
 
-    def _apply_columns_from_ui(self, return_to_prev: bool = False, save: bool = False) -> None:
+    def _apply_columns_from_ui(self, return_to_prev: bool = False) -> None:
         self.column_prefs.apply(
             self.query_one("#media_columns_list", SelectionList).selected,
             self.query_one("#post_columns_list", SelectionList).selected,
-            save=save,
         )
         self._rebuild_all_tables_for_columns()
         if return_to_prev:
@@ -378,30 +380,34 @@ class InputApp(App):
             self.set_active_tab(target)
 
     def _save_columns_as_default(self) -> None:
-        self._apply_columns_from_ui(return_to_prev=False, save=True)
-        self.notify("Column visibility saved as default")
+        self._apply_columns_from_ui()
+        if self.column_prefs.save():
+            self.notify("Column visibility saved as default")
+        else:
+            self.notify("Columns applied for this session. Could not save defaults.", severity="warning")
 
     def _toggle_post_audio_columns(self) -> None:
         p_sel = self.query_one("#post_columns_list", SelectionList)
         current = set(p_sel.selected)
-        if POST_EXTRA_COLUMNS <= current:
-            for col in POST_EXTRA_COLUMNS:
+        if POST_AUDIO_COLUMNS <= current:
+            for col in POST_AUDIO_COLUMNS:
                 p_sel.deselect(col)
         else:
-            for col in POST_EXTRA_COLUMNS:
+            for col in POST_AUDIO_COLUMNS:
                 p_sel.select(col)
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _select_all_columns_ui(self) -> None:
         self.query_one("#media_columns_list", SelectionList).select_all()
         self.query_one("#post_columns_list", SelectionList).select_all()
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _reset_columns_ui(self) -> None:
-        self.column_prefs.reset()
+        saved = self.column_prefs.reset()
         self._sync_column_selectors()
         self._rebuild_all_tables_for_columns()
-        self.notify("Column visibility reset to defaults")
+        if saved:
+            self.notify("Column visibility reset to defaults")
+        else:
+            self.notify("Columns reset for this session. Could not clear saved defaults.", severity="warning")
 
     def action_open_columns_tab(self) -> None:
         if self.is_sidebar_open:
@@ -416,11 +422,17 @@ class InputApp(App):
             self.set_active_tab("columns_tab")
 
     def action_toggle_extra_columns(self) -> None:
-        if self.is_sidebar_open:
+        # Reloading the selectors here would discard pending column edits.
+        if self._active_page() in {None, "columns_page"}:
             return
-        self.column_prefs.toggle_extra()
+        saved = self.column_prefs.toggle_extra()
         self._sync_column_selectors()
         self._rebuild_all_tables_for_columns()
+        if not saved:
+            self.notify(
+                "Columns changed for this session. Could not save them as default.",
+                severity="warning",
+            )
 
     # --- Sidebars Actions ---
     def action_toggle_options_sidebar(self) -> None:
@@ -832,10 +844,16 @@ class InputApp(App):
         sort_media_rows(self.table_data, self.media_sort.key, self.media_sort.reverse)
 
     def init_sort(self):
-        self.media_sort = SortState(
-            settings.get_settings().db_sort or "number",
-            settings.get_settings().desc or False,
+        from ofscraper.classes.table.utils.names import get_col_names
+
+        options = settings.get_settings()
+        # the first that names a column: the main menu's --media-sort ("date")
+        # and --db-sort values aren't table columns
+        columns = set(get_col_names(show_extra=True))
+        key = next(
+            (k for k in (options.mediasort, options.db_sort) if k in columns), "number"
         )
+        self.media_sort = SortState(key, bool(options.media_desc))
         self._sort_media()
 
     def reset_sort(self):
@@ -887,6 +905,9 @@ class InputApp(App):
     def reset_table(self):
         self.reset_all_inputs()
         self.reset_sort()
+        self._insert_visible_table()
+        self.init_cart_table()
+        self.update_cart_table()
         self.set_filtered_rows()
         self.pagers["main"].page = 1
         self.set_page()
@@ -921,8 +942,8 @@ class InputApp(App):
             self._render_table_page("main", self.table, self._filtered_rows, get_styled)
 
     def init_table(self):
-        self._insert_visible_table()
         self.init_sort()
+        self._insert_visible_table()
         self.set_filtered_rows()
         self.init_download_filter()
         self.set_page()
@@ -1039,6 +1060,7 @@ class InputApp(App):
         prow = next((r for r in self.post_data if str(r["index"]) == str(key)), None)
         if not prow:
             return
+        self.query_one("#username").select_exact(post_key(prow)[1])
         self.query_one("#post_id").update_table_val(str(prow["post_id"]))
         if not self.filter_table():
             post_id.value, username.value = previous
@@ -1210,10 +1232,8 @@ class InputApp(App):
     @property
     def is_sidebar_open(self) -> bool:
         """Checks if any sidebar is currently visible."""
-        try:
-            return len(self.query("Sidebar.-show")) > 0
-        except Exception:
-            return False
+        page = self.query_one(ContentSwitcher).current
+        return bool(page and self.query(f"#{page} Sidebar.-show"))
 
 
 app = InputApp()
