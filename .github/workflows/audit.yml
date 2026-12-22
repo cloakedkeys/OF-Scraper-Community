@@ -69,6 +69,11 @@ jobs:
       # BeautifulSoup(...).get_text(), so they can't be reached (#486). Remove
       # these ignores if the code starts using CSS selectors, or once Python
       # before 3.11.5 is dropped.
+      # CVE-2026-144963, CVE-2026-144966: docutils 0.22.4, the newest that
+      # Sphinx allows on Python 3.11 and 3.12 (the fix is in 0.23.1). Only the
+      # docs extra installs it, and both need untrusted reStructuredText; the
+      # docs are built from our own. Remove these ignores once uv.lock has
+      # docutils 0.23.1 or later on every Python version.
       - name: Run pip-audit
         run: >-
           uvx --python "${{ matrix.python-version }}" pip-audit@2.10.1
@@ -78,3 +83,5 @@ jobs:
           --ignore-vuln CVE-2026-126190
           --ignore-vuln CVE-2026-126191
           --ignore-vuln CVE-2026-126193
+          --ignore-vuln CVE-2026-144963
+          --ignore-vuln CVE-2026-144966
