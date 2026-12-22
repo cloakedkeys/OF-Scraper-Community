@@ -28,10 +28,10 @@ import threading
 import time
 
 import aiohttp
-import browser_cookie3
 import psutil
 
 from ofscraper.utils.context.run_async import run
+from ofscraper.vendor import browser_cookie3
 
 log = logging.getLogger("shared")
 
