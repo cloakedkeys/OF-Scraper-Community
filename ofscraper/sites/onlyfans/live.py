@@ -17,6 +17,8 @@ in a browser, was the one used until ``live_agora`` replaced it.
   to ``LIVE_INDIVIDUAL_MAX`` of them, as are chosen creators who aren't
   active subscriptions.
 - **Still live:** ``users/{username}/streams/active``.
+- **Sooner:** with ``--live-watch``, OnlyFans' own socket says when a stream
+  starts, and that creator is checked straight away (see ``live_start``).
 
 Recordings go to
 ``{save_location}/OnlyFans/{username}/Livestreams/{username}_{YYYYMMDD_HHMMSS}_live.mp4``.
@@ -36,7 +38,7 @@ import ofscraper.utils.events as events
 import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.paths.common as common_paths
 import ofscraper.utils.system.ffmpeg as ffmpeg_finder
-from ofscraper.sites.onlyfans import live_agora, mark_read
+from ofscraper.sites.onlyfans import live_agora, live_start, mark_read, site_socket
 from ofscraper.utils import username_match
 from ofscraper.utils.live import runtime as shared
 
@@ -702,19 +704,28 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                 excluded_usernames=opts["excluded"],
             )
             watcher_token = _WATCHER.set(watcher)
-            reading = None
-            if watch and opts["mark_read"]:
+            starts = live_start.StreamStarts(watcher, lambda uid: still_live(checks, uid))
+            tasks = []
+            if watch:
                 import ofscraper.utils.auth.file as auth_file
 
-                reading = asyncio.create_task(
-                    mark_read.run(c, opts["mark_read"], auth_file.read_auth().get("user_agent"), _session_proxy(c))
-                )
+                handlers = {live_start.EVENT: starts.on_start}
+                if opts["mark_read"]:
+                    messages = asyncio.Queue()
+                    handlers[mark_read.EVENT] = messages.put_nowait
+                    tasks.append(asyncio.create_task(mark_read.run(c, opts["mark_read"], messages)))
+                tasks.append(asyncio.create_task(
+                    site_socket.listen(c, handlers, auth_file.read_auth().get("user_agent"), _session_proxy(c))
+                ))
+                events.subscribe("live_poll", starts.on_poll)
             try:
                 await watcher.run(stop)
             finally:
-                if reading:
-                    reading.cancel()
-                    await asyncio.gather(reading, return_exceptions=True)
+                events.unsubscribe("live_poll", starts.on_poll)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                await starts.close()
     finally:
         if watcher_token is not None:
             _WATCHER.reset(watcher_token)
