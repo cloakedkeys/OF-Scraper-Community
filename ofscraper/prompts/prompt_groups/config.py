@@ -109,7 +109,7 @@ def funct(prompt_):
     download_limit: max download speed per second, shared by all downloads
     -----------------------------------
     [Content Filter Options]
-    block_ads: use common key words to block ads
+    block_ads: skip posts with common ad words, and free messages that promote other creators
     --------------------------------------------------
     [Advanced Options]
     code-execution: allow eval on custom_val

@@ -244,6 +244,7 @@ class PostCollection:
         posts_for_text = helpers.temp_post_filter(posts_for_text)
         posts_for_text = helpers.post_text_filter(posts_for_text)
         posts_for_text = helpers.post_neg_text_filter(posts_for_text)
+        posts_for_text = helpers.post_ads_filter(posts_for_text)
         posts_for_text = helpers.mass_msg_filter(posts_for_text)
 
         # --- NEW LOGIC: Strict Media Linkage ---
