@@ -7,7 +7,7 @@ never asks a question. Each line is PASS, WARN, FAIL or SKIP; the exit status
 is 1 when anything fails. No login value, password or key is printed.
 
 --online also connects: to PostgreSQL, to the site to check the login and
-OnlyFans' subscription count (with the scraper's own session), to the
+OnlyFans' subscription count and list (with the scraper's own session), to the
 signing rule sources and to Stash. It
 isn't read-only: it starts the scraper as a run does, which may rewrite
 config.json and create folders, and the signing rule and Fansly's device id
@@ -734,13 +734,19 @@ def check_folders(config, report, folder=None):
         config_path=folder.parent if folder is not None else None,
         profile=folder.name if folder is not None else None,
     )
-    # the save location, then each live_options or type_options one, named
-    # by its section: "save folder (type_options.videos)"
-    saves = {
-        "" if setting == "file_options.save_location" else f" ({setting.rsplit('.', 1)[0]})":
-            pathlib.Path(path)
-        for setting, path in common_paths.get_save_locations(_config(config), **ctx).items()
-    }
+    # the save location, then each live_options, type_options or
+    # creator_options one, named by its section: "save folder
+    # (type_options.videos)". A creator's is numbered: people post this report
+    saves = {}
+    creators = 0
+    for setting, path in common_paths.get_save_locations(_config(config), **ctx).items():
+        which = f" ({setting.rsplit('.', 1)[0]})"
+        if setting == "file_options.save_location":
+            which = ""
+        elif setting.startswith("creator_options."):
+            creators += 1
+            which = f" (creator_options #{creators})"
+        saves[which] = pathlib.Path(path)
     for which, save in saves.items():
         _check_save(report, f"save folder{which}", save)
     temp = _get(data.get_TempDir, config)
@@ -917,10 +923,46 @@ def check_subscriptions(report, config):
         report.add(WARN, "subscriptions", f"{counts}: with no active subscriptions a run finds no current creators")
     else:
         report.add(PASS, "subscriptions", counts)
+    if active or expired:
+        check_creator_list(report, "active" if active else "expired")
     filters = creator_filters(config)
     if filters:
         report.add(WARN, "creator filters",
                    f"{'; '.join(filters)}, so a run may list fewer creators than the count (set in config.json or the environment)")
+
+
+def check_creator_list(report, account):
+    """--online: the first page of the creator list, as a run asks for it.
+    The count goes through another network library, so it can work when
+    this fails."""
+    import asyncio
+
+    import ofscraper.data.api.init as init
+    import ofscraper.data.api.subscriptions.subscriptions as subscriptions
+    import ofscraper.managers.manager as manager
+
+    async def first_page():
+        scrape = (
+            subscriptions.scrape_subscriptions_active
+            if account == "active"
+            else subscriptions.scrape_subscriptions_disabled
+        )
+        async with manager.Manager.session.aget_subscription_session(
+            sem_count=of_env.getattr("SUBSCRIPTION_SEMS"),
+        ) as c, contextlib.aclosing(scrape(c, strict=True)) as pages:
+            async for page in pages:
+                return page
+
+    try:
+        page = asyncio.run(first_page())
+    except Exception as error:
+        why = init.unavailable_message(error) or type(error).__name__
+        report.add(FAIL, "creator list", f"it couldn't be loaded, so a run finds no creators. {why}")
+        return
+    if page:
+        report.add(PASS, "creator list", "it loads")
+    else:
+        report.add(WARN, "creator list", f"it came back empty, though the count says there are {account} subscriptions")
 
 
 def check_signing_rules(report):

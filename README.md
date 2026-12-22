@@ -211,6 +211,26 @@ A bug that skipped messages when using `--after` is fixed in 3.15.0. Update, the
 </details>
 
 <details>
+<summary><b>Can I make it slower, to be easier on my account?</b></summary>
+
+Set `OFSC_CAREFUL=true` before running. The scraper then makes fewer requests at once, waits longer between them, reads one page at a time and downloads at most 2 files at once. Scans take noticeably longer.
+
+Some people have been asked by OnlyFans to verify their account after downloading a lot. Nobody outside OnlyFans knows what causes that, so it isn't known whether this setting helps. `--after`, or incremental downloads, also cuts the number of requests, because older posts aren't read again.
+
+| Setting | Normally | With `OFSC_CAREFUL` |
+|---|---|---|
+| `OFSC_API_REQ_SEM_MAX`: requests at once | 12 | 2 |
+| `OFSC_REASONABLE_MAX_PAGE`: parts a scan is split into | 50 | 1 |
+| `OFSC_REASONABLE_MAX_PAGE_MESSAGES`: the same for messages | 80 | 1 |
+| `OFSC_SESSION_MIN_SLEEP`: seconds between requests | 0.5 | 3 |
+| `OFSC_RATE_LIMIT_NUM_TRIES`: tries when OnlyFans says to slow down | 8 | 3 |
+| `performance_options.download_sems`: downloads at once | 6 | 2 at most |
+
+Each can also be set by itself, and your own value is then used with `OFSC_CAREFUL` too. To allow more downloads at once with it, set `MAXFILE_SEMAPHORE`.
+
+</details>
+
+<details>
 <summary><b>ffmpeg isn't found even though it's installed</b></summary>
 
 Put the full path to the ffmpeg program in `binary_options` → `ffmpeg` in your config, for example `C:\ffmpeg\bin\ffmpeg.exe`. An empty setting means "not set".
@@ -248,6 +268,7 @@ Newer versions save the second one as `name_<media_id>` instead. To recover file
 - **Organize downloads in Stash:** copy each download's creator, date, caption and source into [Stash](https://stashapp.cc). See [Stash](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/STASH.md).
 - **Keep the database in PostgreSQL:** as an option, one PostgreSQL database can replace the per-creator SQLite files. See [PostgreSQL](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/POSTGRESQL.md).
 - **Record OnlyFans livestreams:** `--live` records the selected creators who are live now, and `--live-watch` keeps checking and records them as they go live. OnlyFans streams are joined directly and saved as `.mp4` (ffmpeg needed), or as `.mkv` when the stream's video is VP8, under `OnlyFans/{username}/Livestreams/`. Nothing extra to install. Started from [cjb900](https://github.com/cjb900)'s Live Stream Monitor plugin.
+- **Keep noisy chats read:** `--live-watch --mark-read creator_a,creator_b` marks those OnlyFans creators' chats as read as their messages arrive, paid messages and tips included. Other chats aren't touched, and muted chats stay muted.
 - **Check your library against the database:** find files the database says are downloaded but that are missing, empty or the wrong size, offline, and mark them to be downloaded again. See [Verify](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/VERIFY.md).
 - **Something's wrong?** Run `ofscraper doctor`. It checks the config file, the auth file, ffmpeg, the key files, the save and temp folders, the free-space limit and the database setting in a few seconds, without logging in or changing anything, and says what to fix.
 - **A run summary on your phone:** `--discord SUMMARY` sends one Discord message per run (or daemon pass) instead of log lines, for example `OnlyFans, main_profile: 12 creators, 47 new files (1.8 GB), 2 failed. Took 14 min.`, followed by a line per creator that got new files. The same summary reaches `post_script` as the `summary` key of its JSON input (`site`, `profile`, `started`, `finished`, `outcome`, `totals`, `creators`, `per_creator`), so a short script can forward it anywhere else. For example, to [ntfy](https://ntfy.sh):
@@ -272,6 +293,7 @@ Newer versions save the second one as `name_<media_id>` instead. To recover file
   ```
 
 - **Move a creator's files after a rename:** move the files saved under a creator's old name to their current name's folder, and update the database to match. See [Moving files](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/MOVING_FILES.md).
+- **Move over from OF-DL:** copy its download history into the scraper's databases, so that nothing is downloaded again. See [Importing from OF-DL](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/IMPORTING_OFDL.md).
 - **Rename files after changing `file_format` or `dir_format`:** give the files already downloaded the names the new formats give, offline, and update the database to match. See [Renaming files](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/RENAMING_FILES.md).
 
 ## Exit codes and scheduled runs
