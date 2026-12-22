@@ -106,14 +106,15 @@ def load_env_files(values: list[str] | None):
 
 def _read_files(values, local, base):
     """{key: text} from the files, in order; nothing is applied."""
-    merged = {}
     import ofscraper.utils.paths.common as common_paths
 
+    merged = {}
     profile = None
     for value in values:
         if not value:
             continue
 
+        value = str(value)
         if "{" in value and profile is None:
             profile = _startup_profile()
         expanded = common_paths.expand_config_path(value, profile=profile)
