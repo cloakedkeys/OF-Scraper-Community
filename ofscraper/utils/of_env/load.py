@@ -44,6 +44,20 @@ def _dotenv(path, earlier, base):
 _overrides = {}
 
 
+def _startup_profile():
+    """Active profile read from CLI args or config.json without acquiring
+    settings._init_lock (load_env_files runs inside setup_settings)."""
+    import ofscraper.utils.profiles.data as profile_data
+    import ofscraper.utils.profiles.tools as tools
+    import ofscraper.utils.settings as settings
+
+    raw = (
+        getattr(settings.get_args(), "profile", None)
+        or profile_data.get_current_config_profile()
+    )
+    return tools.profile_name_fixer(raw) if raw else ""
+
+
 def load_env_files(values: list[str] | None):
     """Apply the local .env, then each file in values in order: later ones win.
 
@@ -93,11 +107,19 @@ def load_env_files(values: list[str] | None):
 def _read_files(values, local, base):
     """{key: text} from the files, in order; nothing is applied."""
     merged = {}
+    import ofscraper.utils.paths.common as common_paths
+
+    profile = None
     for value in values:
         if not value:
             continue
 
-        file_path = os.path.abspath(value)
+        if "{" in value and profile is None:
+            profile = _startup_profile()
+        expanded = common_paths.expand_config_path(value, profile=profile)
+        if not expanded:
+            continue
+        file_path = os.path.abspath(expanded)
         file_extension = os.path.splitext(file_path)[1].lower()
 
         try:
