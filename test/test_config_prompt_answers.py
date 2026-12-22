@@ -156,6 +156,25 @@ def test_new_config_follows_the_umask(monkeypatch, tmp_path):
     assert path.stat().st_mode & 0o777 == 0o644
 
 
+def test_a_config_mounted_as_a_single_file_is_still_saved(monkeypatch, tmp_path):
+    import errno
+    import os
+
+    config_file = config_prompts.config_file
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(config_file.common_paths, "get_config_path", lambda: path)
+    config_file.make_config()
+
+    def replace(src, dst):
+        # what Linux says about replacing a mount point
+        raise OSError(errno.EBUSY, "Device or resource busy")
+
+    monkeypatch.setattr(os, "replace", replace)
+    config_file.write_config({"main_profile": "other_profile"})
+    assert '"other_profile"' in path.read_text(encoding="utf-8")
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_config_is_synced_and_retries_a_busy_replace(monkeypatch, tmp_path):
     import os
 

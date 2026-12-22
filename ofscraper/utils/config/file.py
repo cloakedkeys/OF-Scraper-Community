@@ -1,3 +1,4 @@
+import errno
 import json
 import logging
 import os
@@ -127,7 +128,14 @@ def write_config(updated_config):
                 temporary.chmod(stat.S_IMODE(os.fstat(fd).st_mode))
             finally:
                 os.close(fd)
-        _replace(temporary, path)
+        try:
+            _replace(temporary, path)
+        except OSError as error:
+            if error.errno != errno.EBUSY:
+                raise
+            # config.json is a mount point of its own (a container with only
+            # this file mounted), which can be written but not replaced
+            path.write_text(text, encoding="utf-8")
     finally:
         temporary.unlink(missing_ok=True)
 
