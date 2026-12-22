@@ -96,7 +96,11 @@ class _Response(refusing.Response):
 
 def _failure(error) -> str:
     """Why a request failed, short enough for its log line."""
-    text = " ".join(hide_links(error).split())[:200]
+    try:
+        text = " ".join(hide_links(error).split())[:200]
+    except AttributeError:
+        # aiohttp's error reads its request, which can be missing
+        text = ""
     return f"{type(error).__name__}: {text}" if text else type(error).__name__
 
 
