@@ -292,6 +292,7 @@ Newer versions save the second one as `name_<media_id>` instead. To recover file
   ```
 
 - **Move a creator's files after a rename:** move the files saved under a creator's old name to their current name's folder, and update the database to match. See [Moving files](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/MOVING_FILES.md).
+- **Move over from OF-DL:** copy its download history into the scraper's databases, so that nothing is downloaded again. See [Importing from OF-DL](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/IMPORTING_OFDL.md).
 - **Rename files after changing `file_format` or `dir_format`:** give the files already downloaded the names the new formats give, offline, and update the database to match. See [Renaming files](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/RENAMING_FILES.md).
 
 ## Exit codes and scheduled runs
