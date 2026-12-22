@@ -445,7 +445,7 @@ Slows the scraper's traffic down: fewer requests at once, a longer gap between t
 
 **Environment variable:** `OFSC_BROWSER_HEADERS` · **Default:** `False`
 
-Experimental. Sends OnlyFans the extra headers Chrome and Edge send (`accept-language`, `sec-ch-ua*`, `sec-fetch-*`, `x-of-rev`, and `origin` when something is changed), made from the user agent in `auth.json`. Does nothing with another browser's user agent. The connection itself still doesn't look like a browser's.
+Experimental. Sends OnlyFans the extra headers Chrome, Edge or Firefox sends (`accept-language`, `sec-fetch-*`, `x-of-rev`, `sec-ch-ua*` for Chrome and Edge, and `origin` when something is changed), chosen by the user agent in `auth.json`. Does nothing with another browser's user agent. The connection itself still doesn't look like a browser's.
 
 #### API Request Parameters
 

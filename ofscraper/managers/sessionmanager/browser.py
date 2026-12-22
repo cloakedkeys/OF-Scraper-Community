@@ -3,10 +3,11 @@
 The API's own headers go to the API only: a browser asks the file hosts
 (cdn2.onlyfans.com) for a photo or video without them.
 
-BROWSER_HEADERS (OFSC_BROWSER_HEADERS, off by default) adds the headers Chrome
-and Edge send, taken from captures of Edge 156 to 159 on Windows. Left out on
-purpose:
-- priority: browsers send it over HTTP/2 and 3, and most requests here are HTTP/1.1
+BROWSER_HEADERS (OFSC_BROWSER_HEADERS, off by default) adds the headers Chrome,
+Edge or Firefox send over HTTP/1.1, as most requests here are. Taken from
+captures of Edge 156 to 159 and a local recording of Edge 159 and Firefox 162,
+on Windows. Left out on purpose:
+- priority for Chrome and Edge: they send it over HTTP/2 and 3 only
 - accept-encoding: the client only names what it can unpack
 - x-client-tick: seconds since the mouse or keyboard was used; there is none
 - x-hash: what OnlyFans uses it for isn't known
@@ -24,6 +25,8 @@ API_HEADERS = frozenset({"app-token", "user-id", "x-bc", "sign", "time"})
 REVISION = "x-of-rev"
 
 _PHOTO = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+_FIREFOX_PHOTO = "image/avif,image/jxl,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+_FIREFOX_VIDEO = "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5"
 _VIDEOS = (".mp4", ".m4v", ".mov", ".webm", ".mp3", ".m4a")
 # what Chromium's GetGreasedUserAgentBrandVersion makes sec-ch-ua from
 _GREASE = " (:-./);=?_"
@@ -76,6 +79,13 @@ def _brands(user_agent):
     return ", ".join(f'"{name}";v="{version}"' for name, version in placed)
 
 
+def _is_firefox(user_agent):
+    """Firefox on a computer; Firefox for Android wasn't recorded."""
+    return "Android" not in user_agent and bool(
+        re.search(r"; rv:[\d.]+\) Gecko/\d+ Firefox/[\d.]+$", user_agent)
+    )
+
+
 def _platform(user_agent):
     for text, name in (
         ("Windows NT", "Windows"), ("Android", "Android"), ("CrOS", "Chrome OS"),
@@ -88,28 +98,33 @@ def _platform(user_agent):
 
 def headers_for(url, user_agent, method="get"):
     """The headers a browser would add to this request, or {} when
-    BROWSER_HEADERS is off or the user agent isn't Chrome's or Edge's."""
+    BROWSER_HEADERS is off or the user agent is another browser's."""
     if not of_env.getattr("BROWSER_HEADERS"):
         return {}
     api, files = _is_api(url), is_file_host(url)
     if not api and not files:
         return {}
-    brands, platform = _brands(user_agent or ""), _platform(user_agent or "")
-    if not brands or not platform:
+    user_agent = user_agent or ""
+    firefox = _is_firefox(user_agent)
+    brands, platform = _brands(user_agent), _platform(user_agent)
+    if not firefox and not (brands and platform):
         if "agent" not in _warned:
             _warned.add("agent")
             log.warning(
-                "OFSC_BROWSER_HEADERS isn't used: it only knows the headers of Chrome and Edge,"
-                " and the user agent in auth.json is another browser's"
+                "OFSC_BROWSER_HEADERS isn't used: it only knows the headers of Chrome, Edge"
+                " and Firefox, and the user agent in auth.json is another browser's"
             )
         return {}
     headers = {
         "accept-language": of_env.getattr("BROWSER_LANGUAGE"),
-        "sec-ch-ua": brands,
-        "sec-ch-ua-mobile": "?1" if " Mobile " in user_agent else "?0",
-        "sec-ch-ua-platform": f'"{platform}"',
         "referer": "https://onlyfans.com/",
     }
+    if not firefox:
+        headers.update({
+            "sec-ch-ua": brands,
+            "sec-ch-ua-mobile": "?1" if " Mobile " in user_agent else "?0",
+            "sec-ch-ua-platform": f'"{platform}"',
+        })
     path = urlsplit(str(url)).path.lower()
     if api:
         fetch = ("same-origin", "cors", "empty")
@@ -123,10 +138,10 @@ def headers_for(url, user_agent, method="get"):
         headers.update({"accept": "*/*", "origin": "https://onlyfans.com"})
     elif path.endswith(_VIDEOS):
         fetch = ("same-site", "no-cors", "video")
-        headers["accept"] = "*/*"
+        headers.update({"accept": _FIREFOX_VIDEO, "priority": "u=4"} if firefox else {"accept": "*/*"})
     else:
         fetch = ("same-site", "no-cors", "image")
-        headers["accept"] = _PHOTO
+        headers.update({"accept": _FIREFOX_PHOTO, "priority": "u=4, i"} if firefox else {"accept": _PHOTO})
     headers.update(zip(("sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"), fetch))
     return headers
 

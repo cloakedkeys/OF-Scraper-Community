@@ -1,6 +1,7 @@
 """Which headers go to OnlyFans' API and to its file hosts (#945).
 
-The expected browser values are from captures of Edge 156 to 159."""
+The expected browser values are from captures of Edge 156 to 159, and from
+Edge 159 and Firefox 162 opening a page on a local HTTP/1.1 server."""
 
 import asyncio
 import logging
@@ -21,6 +22,8 @@ from ofscraper.managers.sessionmanager.ofsession import OFSessionManager, downlo
 EDGE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{0}.0.0.0 Safari/537.36 Edg/{0}.0.0.0"
 CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
 FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+FIREFOX_PHONE = "Mozilla/5.0 (Android 16; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0"
 API = "https://onlyfans.com/api2/v2/users/me"
 PHOTO = "https://cdn2.onlyfans.com/files/a/b/photo.jpg?Policy=x"
 VIDEO = "https://cdn2.onlyfans.com/files/a/b/video.mp4"
@@ -155,7 +158,26 @@ def test_chrome_on_a_mac(setup):
     assert headers["sec-ch-ua-platform"] == '"macOS"'
 
 
-@pytest.mark.parametrize("agent", [FIREFOX, CHROME + " OPR/120.0.0.0", "", None])
+def test_firefox(setup):
+    setup["BROWSER_HEADERS"] = True
+    same = {"accept-language": "en-US,en;q=0.9", "referer": "https://onlyfans.com/"}
+
+    def fetch(site, mode, dest):
+        return {"sec-fetch-site": site, "sec-fetch-mode": mode, "sec-fetch-dest": dest}
+
+    assert browser.headers_for(API, FIREFOX) == {**same, **fetch("same-origin", "cors", "empty")}
+    assert browser.headers_for(API, FIREFOX, "POST")["origin"] == "https://onlyfans.com"
+    assert browser.headers_for(PHOTO, FIREFOX) == {
+        **same, **fetch("same-site", "no-cors", "image"), "priority": "u=4, i",
+        "accept": "image/avif,image/jxl,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"}
+    assert browser.headers_for(VIDEO, FIREFOX) == {
+        **same, **fetch("same-site", "no-cors", "video"), "priority": "u=4",
+        "accept": "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5"}
+    assert browser.headers_for(DASH, FIREFOX) == {
+        **same, **fetch("same-site", "cors", "empty"), "accept": "*/*", "origin": "https://onlyfans.com"}
+
+
+@pytest.mark.parametrize("agent", [SAFARI, FIREFOX_PHONE, CHROME + " OPR/120.0.0.0", "", None])
 def test_another_browser_gets_nothing_extra_and_one_warning(setup, caplog, agent):
     setup["BROWSER_HEADERS"] = True
     with caplog.at_level(logging.WARNING, logger="shared"):
