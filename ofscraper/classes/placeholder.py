@@ -114,12 +114,38 @@ def default_media_root(save_location=None, dir_format=None, file_format=None, *,
     return pathlib.Path(base)
 
 
-def _type_settings(type_keys):
-    """The type_options values for these types (names matched as
-    naming_check.type_name compares them); when two types set a value, the
-    first type's wins."""
-    by_name = {type_name(name): section for name, section in data.get_type_options().items()}
+def creator_keys(ele):
+    """What a post's or media file's creator_options entry is looked up by:
+    the creator's id, which stays when they rename, then their username"""
+    return (getattr(ele, "model_id", None), getattr(ele, "username", None))
+
+
+def creator_settings(creator):
+    """The creator_options values for this creator (creator_keys), names
+    matched without regard to case; an entry under the id wins over one
+    under the username."""
+    sections = data.get_creator_options()
     found = {}
+    for key in creator:
+        key = str(key or "").strip().lower()
+        for name, section in sections.items():
+            if key and name.strip().lower() == key:
+                for field, value in section.items():
+                    if value.strip():
+                        found.setdefault(field, value)
+    return found
+
+
+def _type_settings(type_keys, creator=()):
+    """The creator_options values for this creator, then the type_options
+    ones for these types (names matched as naming_check.type_name compares
+    them); when two types set a value, the first type's wins."""
+    found = creator_settings(creator)
+    if type_keys == LIVE_TYPE_KEYS:
+        # as file_options' formats, a creator's are for posts: a recording has
+        # no post, so {media_id} and the like can't be filled in
+        found = {k: v for k, v in found.items() if k == "save_location"}
+    by_name = {type_name(name): section for name, section in data.get_type_options().items()}
     for key in type_keys:
         for field, value in by_name.get(type_name(key), {}).items():
             if isinstance(value, str) and value.strip():
@@ -127,16 +153,20 @@ def _type_settings(type_keys):
     return found
 
 
-def type_save_location(type_keys):
-    """The save_location a type_options entry sets for these types, or None"""
-    raw = _type_settings(type_keys).get("save_location")
+def type_save_location(type_keys, creator=()):
+    """The save_location a creator_options or type_options entry sets for
+    this creator and these types, or None"""
+    raw = _type_settings(type_keys, creator).get("save_location")
     return common_paths.expand_config_path(raw) if raw else None
 
 
-def media_templates(type_keys, *, save_location=None, dir_format=None, file_format=None, site_name=None):
-    """(root, dir_format, file_format) for these types: type_options first,
-    then the values given, then file_options."""
-    found = _type_settings(type_keys)
+def media_templates(
+    type_keys, *, creator=(), save_location=None, dir_format=None, file_format=None, site_name=None
+):
+    """(root, dir_format, file_format) for this creator and these types:
+    creator_options first, then type_options, then the values given, then
+    file_options."""
+    found = _type_settings(type_keys, creator)
     dir_fmt = found.get("dir_format") or dir_format or data.get_dirformat()
     file_fmt = found.get("file_format") or file_format or data.get_fileformat()
     root = default_media_root(
@@ -152,14 +182,16 @@ def media_type_keys(ele):
 
 
 def media_roots():
-    """Every folder downloads are saved under: the save location's and each
-    type_options entry's but the livestream one."""
-    roots = [default_media_root()]
-    roots.extend(
-        media_templates((name,))[0] for name in used_type_options()
-        if type_name(name) not in LIVE_TYPE_KEYS
-    )
-    return list(dict.fromkeys(roots))
+    """Every folder downloads are saved under: the save location's, each
+    type_options entry's but the livestream one, and each creator_options
+    entry's (with each type's, which sets what the creator's leaves out)."""
+    types = [(), *(
+        (name,) for name in used_type_options() if type_name(name) not in LIVE_TYPE_KEYS
+    )]
+    creators = [(), *((name,) for name in data.get_creator_options())]
+    return list(dict.fromkeys(
+        media_templates(keys, creator=creator)[0] for creator in creators for keys in types
+    ))
 
 
 def _base_path_variables(save_location, site_name, *, include_account=True):
@@ -213,15 +245,17 @@ def live_recording_path(
     model_id=None,
     reserve_suffix="",
 ) -> pathlib.Path:
-    """A livestream's file: type_options.livestreams, then live_options, then
+    """A livestream's file, under the creator's creator_options save_location
+    if set: type_options.livestreams, then live_options, then
     ``{sitename}/{model_username}/Livestreams/{model_username}_{date}_live``
     under the save location. A template that can't be filled in (an unknown
     placeholder) falls back to the default names, in the same save
     location, with a warning, so the stream is still recorded."""
     context = dict(username=username, started_at=started_at, site_name=site_name,
                    model_id=model_id, ext=ext)
+    creator = (model_id, username)
     try:
-        path = _live_path(*live_templates(save_location, site_name), **context)
+        path = _live_path(*live_templates(save_location, site_name, creator), **context)
     except (KeyError, AttributeError, IndexError, TypeError, ValueError) as E:
         log.warning(
             f"The livestream folder or file name template can't be filled in ({E!r}),"
@@ -229,7 +263,7 @@ def live_recording_path(
         )
         # the default names, but still the save location the settings choose
         default = media_templates(
-            (), save_location=live_save_location(save_location), dir_format=DEFAULT_LIVE_DIR_FORMAT,
+            (), save_location=live_save_location(save_location, creator), dir_format=DEFAULT_LIVE_DIR_FORMAT,
             file_format=DEFAULT_LIVE_FILE_FORMAT, site_name=site_name,
         )
         path = _live_path(*default, **context)
@@ -265,22 +299,23 @@ def fit_with_suffix(base, suffix, started_at):
     return fitted.with_name(fitted.name.removesuffix(suffix))
 
 
-def live_save_location(save_location=None):
-    """Where livestreams are saved: type_options.livestreams, then
-    live_options, then ``save_location``"""
+def live_save_location(save_location=None, creator=()):
+    """Where livestreams are saved: the creator's creator_options entry, then
+    type_options.livestreams, then live_options, then ``save_location``"""
     chosen = (
-        type_save_location(LIVE_TYPE_KEYS)
+        type_save_location(LIVE_TYPE_KEYS, creator)
         or data.get_live_save_location()
         or save_location
     )
     return common_paths.expand_config_path(chosen) if chosen else chosen
 
 
-def live_templates(save_location=None, site_name=None):
+def live_templates(save_location=None, site_name=None, creator=()):
     """(root, dir_format, file_format) livestreams are saved with"""
     return media_templates(
         LIVE_TYPE_KEYS,
-        save_location=live_save_location(save_location),
+        creator=creator,
+        save_location=live_save_location(save_location, creator),
         dir_format=data.get_live_dirformat() or DEFAULT_LIVE_DIR_FORMAT,
         file_format=data.get_live_fileformat() or DEFAULT_LIVE_FILE_FORMAT,
         site_name=site_name,
@@ -373,7 +408,7 @@ class basePlaceholder:
     def templates(self):
         """(root, dir_format, file_format) for this item, worked out once"""
         if getattr(self, "_templates", None) is None:
-            self._templates = media_templates(self.type_keys())
+            self._templates = media_templates(self.type_keys(), creator=creator_keys(self._ele))
         return self._templates
 
 
@@ -387,11 +422,13 @@ class tempFilePlaceholder(basePlaceholder):
     async def init(self):
         dir = await self.gettempDir(self._ele)
         file = self._tempname
-        # remove for now
-        # if env.getattr("ALLOW_DUPE_MEDIA"):
-        #     file=f"{''.join(random.choice(string.ascii_letters + string.digits) for _ in range(6))}{file}"
         script_name = await naming_script(dir, file, self._ele, self._placeholder.templates()[1:])
-        self._tempfilepath = final_path(script_name or pathlib.Path(dir, file))
+        path = pathlib.Path(script_name or pathlib.Path(dir, file))
+        # Two media in the same post can share a long filename prefix.
+        suffix = f"_{getattr(self._ele, 'id', None)}_{getattr(self._ele, 'post_id', None)}.part"
+        self._tempfilepath = final_path(
+            path, keep_suffix=suffix if path.name.endswith(suffix) else ""
+        )
         return self
 
     @basePlaceholder.async_wrapper
@@ -479,19 +516,26 @@ class databasePlaceholder(basePlaceholder):
         log.trace(f"final database path {data_path}")
         return pathlib.Path(data_path)
 
-    def databasePathCopyHelper(self, model_id, model_username):
-        counter = (
-            cache.get(f"{model_username}_{model_id}_dbcounter", default=0) % 5
-        ) + 1
-        cache.set(f"{model_username}_{model_id}_dbcounter", counter)
-
-        return pathlib.Path(
-            re.sub(
-                "user_data.db",
-                f"/backup/user_data_copy_{counter}.db",
-                str(self.databasePathHelper(model_id, model_username)),
-            )
+    @staticmethod
+    def latest_backup(database):
+        """Find the newest periodic copy and its slot when the cache is empty."""
+        folder = database.parent / "backup"
+        copies = (
+            (path.stat().st_mtime, int(path.stem[-1]))
+            for path in folder.glob("user_data_copy_[1-5].db")
+            if path.is_file()
         )
+        return max(copies, default=(0, 0))
+
+    def databasePathCopyHelper(self, model_id, model_username):
+        database = self.databasePathHelper(model_id, model_username)
+        key = f"{model_username}_{model_id}_dbcounter"
+        previous = cache.get(key, default=None)
+        if previous is None:
+            _, previous = self.latest_backup(database)
+        counter = previous % 5 + 1
+        cache.set(key, counter)
+        return database.parent / "backup" / f"user_data_copy_{counter}.db"
 
     @property
     def metadata(self):
@@ -900,7 +944,55 @@ def _without_left_out(file_format, variables, fill):
     return name.replace(_START, "").replace(_END, "")
 
 
+def _post_id_cut(name, shortened, post_id):
+    """Whether shortening ``name`` to ``shortened`` cut off the post ID, for
+    a name a naming script made, which can't be made again with another ID.
+
+    Shortening keeps the start of a name, and an ending like
+    ``_<post_id>.txt``. Only the whole ID counts, not digits that are part of
+    a longer number. Digits elsewhere in the name, in the date or the
+    caption, can still look like it.
+    """
+    if name == shortened:
+        return False
+    whole = re.compile(rf"(?<!\d){re.escape(str(post_id))}(?!\d)")
+    stem, ending = names.split_extension(shortened)
+    if whole.search(ending):
+        return False
+    return not any(
+        match.end() <= len(stem) and shortened[: match.end()] == name[: match.end()]
+        for match in whole.finditer(name)
+    )
+
+
+def _other_id(post_id):
+    """An ID as long as post_id with a different digit in every place, or
+    None for one that isn't a number."""
+    text = str(post_id)
+    if not text.isdecimal():
+        return None
+    other = "".join("2" if digit == "1" else "1" for digit in text)
+    return type(post_id)(other) if isinstance(post_id, (int, str)) else other
+
+
+def _id_kept(shortened, other, width):
+    """Whether the whole ID is still in shortened, given the same name
+    shortened when made with an ID that differs in every digit: the two
+    differ in width places in a row where the ID is whole."""
+    if len(shortened) != len(other):
+        return False
+    run = 0
+    for mine, theirs in zip(shortened, other):
+        run = run + 1 if mine != theirs else 0
+        if run >= width:
+            return True
+    return False
+
+
 class Textholders(_ContentPlaceholder):
+    # the post ID the name is made with, when not the post's own
+    _post_id = None
+
     def type_keys(self):
         ele = self._ele
         return (ele.responsetype, ele.modified_responsetype, "text")
@@ -909,8 +1001,31 @@ class Textholders(_ContentPlaceholder):
         dir = await self.getmediadir(create=create)
         file = await self.createfilename()
         script_name = await naming_script(dir, file, self._ele, self.templates()[1:])
-        self._filepath = final_path(script_name or pathlib.Path(dir, file))
+        path = pathlib.Path(script_name or pathlib.Path(dir, file))
+        self._filepath = final_path(path)
+        if path.name == self._filepath.name:
+            self.post_id_cut = False
+        elif script_name or _other_id(self._ele.id) is None:
+            self.post_id_cut = _post_id_cut(
+                path.name, self._filepath.name, self._ele.id
+            )
+        else:
+            self.post_id_cut = not await self._post_id_kept(dir)
         return self
+
+    async def _post_id_kept(self, dir):
+        """Whether the shortened name still has this post's whole ID. The
+        name is made again with an ID that differs in every digit: where the
+        two shortened names differ is where {post_id} is, so digits in the
+        date or the caption that look like the ID don't count."""
+        saved = self._variables, self._filename
+        self._post_id = _other_id(self._ele.id)
+        try:
+            other = final_path(pathlib.Path(dir, await self.createfilename())).name
+        finally:
+            self._post_id = None
+            self._variables, self._filename = saved
+        return _id_kept(self._filepath.name, other, len(str(self._ele.id)))
 
     async def add_main_variables(self, ele, username, model_id):
         # a text file is named with the same file_format as media, so it has
@@ -921,7 +1036,7 @@ class Textholders(_ContentPlaceholder):
             ele,
             username,
             model_id,
-            post_id=ele.id,
+            post_id=ele.id if self._post_id is None else self._post_id,
             media_id=ele.id,
             posted=posted,
             media_type="Text",

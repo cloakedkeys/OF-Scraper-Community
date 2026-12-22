@@ -58,6 +58,44 @@ def _priced(name, current, promo, regular):
     )
 
 
+def test_restricted_flag(monkeypatch):
+    models = [
+        Model({"username": "restricted", "id": 1, "isRestricted": True}),
+        Model({"username": "not", "id": 2, "isRestricted": False}),
+        # Fansly, and a placeholder for a deleted account, don't say
+        Model({"username": "unknown", "id": 3}),
+    ]
+    _patch_settings(monkeypatch, restricted=True)
+    assert _names(flags.promoFilterHelper(models)) == ["restricted"]
+    _patch_settings(monkeypatch, restricted=False)
+    assert _names(flags.promoFilterHelper(models)) == ["not", "unknown"]
+    _patch_settings(monkeypatch)
+    assert _names(flags.promoFilterHelper(models)) == ["restricted", "not", "unknown"]
+
+
+@pytest.mark.parametrize(
+    "option, default, expected",
+    [
+        (None, None, None), ("skip", None, False), ("only", None, True),
+        (None, "skip", False), (None, "ONLY", True), (None, "nonsense", None),
+        ("any", "skip", None), ("only", "skip", True),  # the option wins
+    ],
+)
+def test_restricted_option_and_its_default(monkeypatch, option, default, expected):
+    from ofscraper.utils.args.parse.commands.main import program
+
+    argv = ["--restricted", option] if option else []
+    params, _ = program.main(args=argv, standalone_mode=False, prog_name="OF-Scraper")
+    assert params["restricted"] == option
+
+    args = settings.get_args(copy=True)
+    args.restricted = option
+    monkeypatch.setattr(settings.read_args, "retriveArgs", lambda: args)
+    if default:
+        monkeypatch.setenv("RESTRICTED_USERS", default)
+    assert settings.merged_settings().restricted is expected
+
+
 def test_free_trial_flag(monkeypatch):
     models = [
         _priced("trial_current", 0, 5, 10),
@@ -150,3 +188,34 @@ def test_sort_falls_back_to_name(monkeypatch, key):
     models = [SimpleNamespace(name="b"), SimpleNamespace(name="a")]
     _patch_settings(monkeypatch, sort=key, desc=False)
     assert _names(sort.sort_models_helper(models)) == ["a", "b"]
+
+
+@pytest.mark.parametrize("field", ["subscribed", "expired"])
+@pytest.mark.parametrize("bound", ["before", "after"])
+def test_date_bounds_exclude_only_unknown_dates(monkeypatch, field, bound):
+    import arrow
+
+    from ofscraper.filters.models.date import dateFilters
+
+    known = Model({"id": 1, "subscribedByData": {
+        "subscribeAt": "2023-01-01", "expiredAt": "2023-12-31"
+    }})
+    unknown = Model({"id": 2})
+    _patch_settings(monkeypatch)
+    assert dateFilters([known, unknown]) == [known, unknown]
+    cutoff = arrow.get("2022" if bound == "after" else "2024")
+    _patch_settings(monkeypatch, **{f"{field}_{bound}": cutoff})
+    assert dateFilters([known, unknown]) == [known]
+
+
+@pytest.mark.parametrize("bound, kept", [("before", 1), ("after", 2)])
+def test_a_hidden_last_seen_counts_as_now(monkeypatch, bound, kept):
+    import arrow
+
+    from ofscraper.filters.models.date import dateFilters
+
+    known = Model({"id": 1, "lastSeen": "2023-06-01T00:00:00+00:00"})
+    unknown = Model({"id": 2})
+    cutoff = arrow.get("2022" if bound == "after" else "2024")
+    _patch_settings(monkeypatch, **{f"last_seen_{bound}": cutoff})
+    assert dateFilters([known, unknown]) == [known, unknown][:kept]
