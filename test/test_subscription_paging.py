@@ -402,6 +402,31 @@ def test_a_list_cut_short_keeps_what_it_has_and_says_so(monkeypatch, caplog):
     assert "incomplete" in warning and "20" in warning and "HTTP 500" in warning
 
 
+@pytest.mark.parametrize("error,advice", [
+    (aiohttp.ServerTimeoutError(), "Check your connection or VPN"),
+    (RuntimeError("HTTP 401"), "auth.json"),
+])
+def test_a_creator_whose_lookup_failed_isnt_taken_for_one_not_found(monkeypatch, caplog, error, advice):
+    import ofscraper.data.api.subscriptions.individual as individual
+
+    async def lookup(c, account):
+        if account == "found":
+            return {"id": 1, "username": "found"}
+        raise error
+
+    @asynccontextmanager
+    async def session(**kwargs):
+        yield None
+
+    fake = SimpleNamespace(session=SimpleNamespace(aget_subscription_session=session))
+    monkeypatch.setattr(individual.manager, "Manager", fake)
+    monkeypatch.setattr(individual.profile, "scrape_profile_helper_async", lookup)
+    monkeypatch.setattr(individual.log, "traceback_", lambda *args: None, raising=False)
+    assert [user["username"] for user in individual.get_subscription(["found", "lost"])] == ["found"]
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.startswith("lost couldn't be looked up. ") and advice in warning
+
+
 def test_an_account_without_subscriptions_gets_no_warning(monkeypatch, caplog):
     assert read_all(monkeypatch, SubscriptionServer(0, 10), "active") == []
     assert not [r for r in caplog.records if r.levelname == "WARNING"]

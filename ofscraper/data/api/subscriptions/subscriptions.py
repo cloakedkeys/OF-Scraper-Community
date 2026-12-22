@@ -102,26 +102,12 @@ async def expiredHelper(subscribe_count, c, *, strict=False):
 
 
 def _warn_not_loaded(account, found, error):
-    # imported here: init's own imports lead back to this module
-    from ofscraper.data.api.init import unavailable_message
-
     what = (
         f"The list of {account} subscriptions is incomplete: loading stopped after {found} creators"
         if found
         else f"Your {account} subscriptions couldn't be loaded"
     )
-    # a failure to connect says nothing about the login
-    why = unavailable_message(error)
-    if why is None:
-        status = getattr(error, "status", None)
-        reason = f"HTTP {status}" if status else (
-            str(error).removeprefix(f"{account} subscriptions: ") or type(error).__name__
-        )
-        why = (
-            f"The request failed ({reason}). Try again, and if it keeps happening,"
-            " check that the login in auth.json is still valid"
-        )
-    log.warning(f"{what}. {why}")
+    log.warning(f"{what}. {common.why_it_failed(error)}")
 
 
 async def process_task(generators, account, *, strict=False):
