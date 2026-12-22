@@ -254,3 +254,53 @@ def test_a_muted_creator_is_named_once(caplog):
     told.note(["two"])
     said = [r.getMessage() for r in caplog.records if "muted" in r.getMessage()]
     assert len(said) == 1 and "two" in said[0]
+
+
+def test_the_push_service_is_reached_through_the_proxy(monkeypatch, tmp_path):
+    async def main():
+        asked = []
+
+        async def proxy(request):
+            asked.append(request.raw_path)
+            return web.Response(status=502)
+
+        runner = web.ServerRunner(web.Server(proxy))
+        await runner.setup()
+        tcp = web.TCPSite(runner, "127.0.0.1", 0)
+        await tcp.start()
+        port = tcp._server.sockets[0].getsockname()[1]
+        real = live_push.of_env.getattr
+        monkeypatch.setattr(live_push.of_env, "getattr",
+                            lambda key, *a: f"http://127.0.0.1:{port}" if key == "PROXY" else real(key, *a))
+        try:
+            async with listening(monkeypatch, tmp_path / "push.json", OnlyFans(), []) as service:
+                await until(lambda: asked or service.said)
+                assert asked and not service.said
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("steady, waits", [(60, [5, 10, 20]), (0, [5, 5, 5])])
+def test_a_connection_that_keeps_dropping_is_tried_less_often(monkeypatch, tmp_path, steady, waits):
+    async def main():
+        async def dropped(ws, sub, on_push):
+            pass
+
+        slept, real_sleep = [], asyncio.sleep
+
+        async def sleep(seconds):
+            if seconds >= 5:
+                slept.append(seconds)
+            await real_sleep(0)
+
+        async with listening(monkeypatch, tmp_path / "push.json", OnlyFans(), []):
+            monkeypatch.setattr(live_push, "RETRY_WAIT", 5)
+            monkeypatch.setattr(live_push, "STEADY", steady, raising=False)
+            monkeypatch.setattr(live_push, "_receive", dropped)
+            monkeypatch.setattr(live_push.asyncio, "sleep", sleep)
+            await until(lambda: len(slept) >= 3)
+        assert slept[:3] == waits
+
+    asyncio.run(main())

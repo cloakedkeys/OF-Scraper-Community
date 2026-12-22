@@ -18,6 +18,7 @@ import base64
 import json
 import logging
 import os
+import time
 import uuid
 
 import aiohttp
@@ -33,6 +34,7 @@ PUSH_SERVICE = "wss://push.services.mozilla.com/"
 ANSWER_TIMEOUT = 30  # seconds the push service has to answer hello and register
 HEARTBEAT = 240  # seconds between pings that notice a dead connection
 RETRY_WAIT, RETRY_MAX = 5, 600
+STEADY = 60  # a connection that lasted this many seconds resets the wait
 MUTED_EVERY = 3600  # seconds between looks at whose notifications are muted
 CHAT_PAGES = 50  # at most this many pages of chats are read
 
@@ -268,19 +270,25 @@ async def listen(c, path, on_push):
     ``c`` is an OnlyFans session; ``path`` keeps the subscription."""
     wait, told, warned = RETRY_WAIT, False, False
     sub = await asyncio.to_thread(Subscription, path)
+    proxy = of_env.getattr("PROXY") or None  # as for every other request
     async with aiohttp.ClientSession() as http:
         while True:
             try:
                 site_key = sub.saved.get("site_key") if told else await _site_key(c)
-                async with http.ws_connect(PUSH_SERVICE, heartbeat=HEARTBEAT) as ws:
+                async with http.ws_connect(PUSH_SERVICE, heartbeat=HEARTBEAT, proxy=proxy) as ws:
                     before = sub.saved.get("endpoint")
                     await _subscribe(ws, sub, site_key)
                     if not told or sub.saved["endpoint"] != before:
                         await _tell_onlyfans(c, sub)
                         told = True
                         log.info("Listening for OnlyFans' New Stream alerts")
-                    wait = RETRY_WAIT
-                    await _receive(ws, sub, on_push)
+                    started = time.monotonic()
+                    try:
+                        await _receive(ws, sub, on_push)
+                    finally:
+                        # one dropped straight away waits longer each time, as a failed connect does
+                        if time.monotonic() - started >= STEADY:
+                            wait = RETRY_WAIT
                 log.debug("the push connection ended")
             except Exception as e:
                 # once, and only when none could be received at all: the timed checks go on
