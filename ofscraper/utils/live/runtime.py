@@ -761,7 +761,8 @@ class PollStateLogger:
                 )
             else:
                 log.info(
-                    f"No active {self._site_name} livestreams found for the selected creators."
+                    f"None of the selected creators is live on {self._site_name} right now."
+                    " This checked once and is done. To keep waiting until they go live, use --live-watch"
                 )
             self.announced_idle = True
         else:
@@ -887,6 +888,7 @@ def options(s=None) -> dict:
         "max_failures": _int_env("LIVE_MAX_FAILURES", DEFAULT_MAX_FAILURES, minimum=1),
         "check_concurrency": _int_env("LIVE_CHECK_CONCURRENCY", 5, minimum=1),
         "chat": bool(getattr(s, "live_chat", False)),
+        "mark_read": getattr(s, "mark_read", None) or [],
         "usernames": getattr(s, "usernames", None),
         "excluded": getattr(s, "excluded_username", None),
         "username_search": getattr(s, "username_search", None),
