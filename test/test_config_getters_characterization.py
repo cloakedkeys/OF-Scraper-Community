@@ -39,6 +39,7 @@ GETTER_PATHS = {
     "get_live_dirformat": ["live_options.dir_format"],
     "get_live_fileformat": ["live_options.file_format"],
     "get_type_options": ["type_options"],
+    "get_creator_options": ["creator_options"],
     "get_filesize_max": [
         "file_size_max",
         "download_options.file_size_max",
@@ -341,6 +342,7 @@ EXPECTED_GETTERS = {
     "get_live_dirformat": (31, "3a8ad22d76cefd20"),
     "get_live_fileformat": (31, "ed12a60e2493a1df"),
     "get_type_options": (25, "fd67cb0746bdf8e6"),
+    "get_creator_options": (25, "88e7a07b3eb1df81"),
     "get_filesize_max": (712, "b813936078f849ae"),
     "get_filesize_min": (403, "fba4568c65171252"),
     "get_min_length": (403, "b6017c91205f6c89"),
@@ -579,18 +581,18 @@ def _schema_results(path):
 # flat_legacy sets its key mode; the others take the default, now manual;
 # every file gains script_options.alert_script (null) and empty live_options
 # and type_options sections (#850), file_options.forbidden_characters:
-# remove (#959), download_options.photo_preview_fallback (true) and
+# remove (#959), creator_options (#1172), download_options.photo_preview_fallback (true) and
 # download_options.nfo (false)
 EXPECTED_SCHEMA = {
-    "false": "0ae49d41b54e4b03",
-    "empty": "0ae49d41b54e4b03",
-    "empty:written": "0ae49d41b54e4b03",
-    "flat_legacy": "b9899ae809c83567",
-    "flat_legacy:written": "b9899ae809c83567",
-    "nested_legacy": "3c4f37c2f05a3914",
-    "nested_legacy:written": "3c4f37c2f05a3914",
-    "explicit_falsy": "0a6fb448781632a9",
-    "explicit_falsy:written": "0a6fb448781632a9",
+    "false": "65f7e86b908a1bf2",
+    "empty": "65f7e86b908a1bf2",
+    "empty:written": "65f7e86b908a1bf2",
+    "flat_legacy": "b94fe610deae5211",
+    "flat_legacy:written": "b94fe610deae5211",
+    "nested_legacy": "67163aad3c9b05b1",
+    "nested_legacy:written": "67163aad3c9b05b1",
+    "explicit_falsy": "a6936dbdd745ebca",
+    "explicit_falsy:written": "a6936dbdd745ebca",
 }
 
 
