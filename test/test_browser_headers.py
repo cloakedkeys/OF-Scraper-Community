@@ -1,0 +1,178 @@
+"""Which headers go to OnlyFans' API and to its file hosts (#945).
+
+The expected browser values are from captures of Edge 156 to 159."""
+
+import asyncio
+import logging
+import socket
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+from aiohttp import web
+
+import ofscraper.commands.scraper.actions.utils.globals as common_globals
+import ofscraper.managers.sessionmanager.browser as browser
+import ofscraper.managers.sessionmanager.sessionmanager as sm
+import ofscraper.utils.of_env.of_env as of_env
+import ofscraper.utils.settings as settings
+from ofscraper.managers.sessionmanager.ofsession import OFSessionManager, download_session
+
+EDGE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{0}.0.0.0 Safari/537.36 Edg/{0}.0.0.0"
+CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
+FIREFOX = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+API = "https://onlyfans.com/api2/v2/users/me"
+PHOTO = "https://cdn2.onlyfans.com/files/a/b/photo.jpg?Policy=x"
+VIDEO = "https://cdn2.onlyfans.com/files/a/b/video.mp4"
+DASH = "https://cdn2.onlyfans.com/dash/files/a/b/video.mp4"
+OWN = {"app-token", "user-id", "x-bc", "sign", "time"}
+AUTH = {"sess": "made-up", "auth_id": "1", "auth_uid": "", "user_agent": EDGE.format(157), "x-bc": "made-up"}
+
+
+@pytest.fixture(autouse=True)
+def setup(monkeypatch):
+    values = {"BROWSER_HEADERS": False}
+    real = of_env.getattr
+    monkeypatch.setattr(of_env, "getattr", lambda key, default=None: values.get(key, real(key, default)))
+    monkeypatch.setattr(settings, "get_settings", lambda *a, **k: SimpleNamespace(
+        download_limit=0, ssl_verify="false", cached_disabled=True, anon=False, site="onlyfans"))
+    monkeypatch.setattr(common_globals, "log", logging.getLogger("test"), raising=False)
+    monkeypatch.setattr(sm.auth_requests.auth_file, "read_auth", lambda *a, **k: AUTH)
+    monkeypatch.setattr(sm.auth_requests, "create_sign", lambda url, headers: headers.update(sign="s", time="1"))
+    monkeypatch.setattr(browser, "_revision", None)
+    monkeypatch.setattr(browser, "_warned", set())
+    return values
+
+
+def _headers(url, headers=None, method="get"):
+    return sm.sessionManager.__new__(sm.sessionManager)._create_headers(headers, url, True, False, method)
+
+
+@pytest.mark.parametrize("url", [PHOTO, VIDEO, DASH, "https://CDN3.OnlyFans.com./x.jpg"])
+def test_a_file_is_asked_for_without_the_api_headers(url):
+    assert _headers(url, {"Range": "bytes=5-"}) == {
+        "Range": "bytes=5-", "accept": "application/json, text/plain, */*",
+        "referer": "https://onlyfans.com", "user-agent": AUTH["user_agent"]}
+
+
+@pytest.mark.parametrize("url", [API, "https://onlyfans.com/api2/v2/users/media/1/drm/post/2?type=widevine"])
+def test_the_api_gets_what_it_got_before(url):
+    assert set(_headers(url)) == OWN | {"accept", "referer", "user-agent"}
+
+
+def _wire(session_cls, urls, monkeypatch, reply_headers=None):
+    """The headers a local server gets, standing in for OnlyFans' hosts."""
+    seen = []
+
+    class Local:
+        def __init__(self, *a):
+            pass
+
+        async def resolve(self, host, port=0, family=socket.AF_INET):
+            return [{"hostname": host, "host": "127.0.0.1", "port": port, "family": socket.AF_INET, "proto": 0, "flags": 0}]
+
+        async def close(self):
+            pass
+
+        def clear(self):
+            pass
+
+    monkeypatch.setattr(sm.addresses, "Resolver", Local)
+
+    async def handle(request):
+        seen.append({k.lower(): v for k, v in request.headers.items()})
+        return web.Response(text="{}", headers=reply_headers)
+
+    async def go():
+        app = web.Application()
+        app.router.add_route("*", "/{path:.*}", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with session_cls(retries=1, wait_min=0, wait_max=0) as c:
+                for host, path in urls:
+                    async with c.requests_async(url=f"http://{host}:{port}{path}") as r:
+                        assert r.status == 200
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(go())
+    return seen
+
+
+def test_on_the_wire_a_download_keeps_the_cookies_only(monkeypatch):
+    (sent,) = _wire(download_session, [("cdn2.onlyfans.com", "/a.jpg")], monkeypatch)
+    assert not OWN & set(sent)
+    assert "sess=made-up" in sent["cookie"]
+
+
+def test_on_the_wire_the_api_version_is_sent_back(monkeypatch, setup):
+    setup["BROWSER_HEADERS"] = True
+    paths = [("onlyfans.com", "/api2/v2/init"), ("onlyfans.com", "/api2/v2/users/me"), ("cdn2.onlyfans.com", "/a.jpg")]
+    first, second, photo = _wire(OFSessionManager, paths, monkeypatch, {"x-of-rev": "202612151212-aaaaaaaaaa"})
+    assert OWN <= set(first) and "x-of-rev" not in first
+    assert second["x-of-rev"] == "202612151212-aaaaaaaaaa"
+    assert "x-of-rev" not in photo
+
+
+@pytest.mark.parametrize("version, brands", [
+    (156, '"Not:A-Brand";v="8", "Chromium";v="156", "Microsoft Edge";v="156"'),
+    (157, '"Not-A.Brand";v="99", "Microsoft Edge";v="157", "Chromium";v="157"'),
+    (158, '"Chromium";v="158", "Not.A/Brand";v="24", "Microsoft Edge";v="158"'),
+    (159, '"Microsoft Edge";v="159", "Not/A)Brand";v="8", "Chromium";v="159"'),
+])
+def test_the_browser_name_header_matches_real_ones(version, brands):
+    assert browser._brands(EDGE.format(version)) == brands
+
+
+def test_browser_headers_by_kind(setup):
+    setup["BROWSER_HEADERS"] = True
+    same = {
+        "accept-language": "en-US,en;q=0.9", "referer": "https://onlyfans.com/", "user-agent": AUTH["user_agent"],
+        "sec-ch-ua": '"Not-A.Brand";v="99", "Microsoft Edge";v="157", "Chromium";v="157"',
+        "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"'}
+
+    def fetch(site, mode, dest):
+        return {"sec-fetch-site": site, "sec-fetch-mode": mode, "sec-fetch-dest": dest}
+
+    assert _headers(PHOTO) == {**same, **fetch("same-site", "no-cors", "image"), "accept": browser._PHOTO}
+    assert _headers(VIDEO) == {**same, **fetch("same-site", "no-cors", "video"), "accept": "*/*"}
+    assert _headers(DASH) == {**same, **fetch("same-site", "cors", "empty"), "accept": "*/*", "origin": "https://onlyfans.com"}
+    api = _headers(API)
+    assert {k: v for k, v in api.items() if k not in OWN} == {
+        **same, **fetch("same-origin", "cors", "empty"), "accept": "application/json, text/plain, */*"}
+    assert OWN <= set(api)
+    assert set(_headers(API, method="post")) - set(api) == {"origin"}
+
+
+def test_chrome_on_a_mac(setup):
+    setup["BROWSER_HEADERS"] = True
+    headers = browser.headers_for(API, CHROME)
+    assert headers["sec-ch-ua"] == '"Not-A.Brand";v="99", "Google Chrome";v="157", "Chromium";v="157"'
+    assert headers["sec-ch-ua-platform"] == '"macOS"'
+
+
+@pytest.mark.parametrize("agent", [FIREFOX, CHROME + " OPR/120.0.0.0", "", None])
+def test_another_browser_gets_nothing_extra_and_one_warning(setup, caplog, agent):
+    setup["BROWSER_HEADERS"] = True
+    with caplog.at_level(logging.WARNING, logger="shared"):
+        assert browser.headers_for(API, agent) == browser.headers_for(PHOTO, agent) == {}
+    assert len(caplog.records) == 1
+
+
+def test_off_or_another_host_adds_nothing(setup):
+    assert browser.headers_for(API, CHROME) == {}
+    setup["BROWSER_HEADERS"] = True
+    for url in ("https://example.invalid/a.jpg", "https://evil-onlyfans.com/api2/v2/x", "https://onlyfans.com.evil.invalid/"):
+        assert browser.headers_for(url, CHROME) == {}
+
+
+@pytest.mark.parametrize("agent, found", [
+    (EDGE.format(159), None), (EDGE.format(146), None), (EDGE.format(120), "Chrome 120"),
+    (FIREFOX, "Firefox 140"), (FIREFOX.replace("140", "150"), None), ("made up", None), (None, None),
+])
+def test_an_old_user_agent(agent, found):
+    assert browser.outdated(agent, date(2026, 12, 22)) == found
