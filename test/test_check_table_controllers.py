@@ -151,7 +151,9 @@ def test_sync_posts_works_out_each_post_from_its_media():
         _media(6, post_id=5, unlocked=False),
     ]
     posts = [_post(n, n) for n in range(1, 6)] + [_post(6, 6, unlocked=False)]
+    posts[2]["new_media"] = 1
     _cart(media, posts).sync_posts()
+    assert posts[2]["new_media"] == 0
     assert [p["download_cart"] for p in posts] == [
         "[added (1/2)]",
         "[downloading]",
@@ -285,11 +287,100 @@ def store(monkeypatch):
     return saved
 
 
+@pytest.fixture
+def profile_cache(monkeypatch, tmp_path_factory):
+    from ofscraper.managers.profile import ProfileManager
+    from ofscraper.utils import settings
+    from ofscraper.utils.args import globals as args_globals
+    from ofscraper.utils.cache import cache
+    from ofscraper.utils.config import config
+    from ofscraper.utils.config import file as config_file
+
+    tmp_path = tmp_path_factory.mktemp("columns")
+    monkeypatch.setattr(
+        config_file.common_paths, "get_config_path", lambda: tmp_path / "config.json"
+    )
+    config_file.make_config()
+    monkeypatch.setattr(config, "config", None)
+    monkeypatch.setattr(cache, "cache", None)
+    monkeypatch.setattr(cache, "_cache_settings", None)
+    monkeypatch.setattr(settings, "settings", {})
+    args = settings.get_args(copy=True)
+    args.profile = None
+    monkeypatch.setattr(args_globals, "args", args)
+    yield ProfileManager(), cache
+    cache.close()
+
+
+def test_profile_change_rebinds_column_preferences(profile_cache):
+    profile, cache = profile_cache
+    profile.switch_profile("first_profile")
+    first = cache.common_paths.getcachepath()
+    columns.ColumnPrefs().apply(["username"], [], save=True)
+    profile.switch_profile("second_profile")
+    assert cache.common_paths.getcachepath() != first
+    second = columns.ColumnPrefs()
+    second.load()
+    assert second.media == columns.ColumnPrefs().media
+
+
+def test_rename_default_profile_keeps_its_cache(profile_cache):
+    profile, cache = profile_cache
+    first = cache.common_paths.getcachepath()
+    cache.set("saved", "before")
+    profile.rename_profile(profile.active_profile, "renamed_profile")
+
+    assert cache.common_paths.getcachepath() != first
+    assert cache.get("saved") == "before"
+    cache.set("saved", "after")
+    assert cache.get("saved") == "after"
+    assert not first.exists()
+
+
+def test_delete_profile_closes_previous_cache_before_removal(profile_cache, monkeypatch):
+    import shutil
+    from unittest.mock import Mock
+
+    profile, cache = profile_cache
+    profile.switch_profile("first_profile")
+    folder = cache.common_paths.getcachepath().parent
+    cache.set("saved", "first", auto_close=False)
+    close = Mock(wraps=cache.cache.close)
+    monkeypatch.setattr(cache.cache, "close", close)
+    profile.switch_profile("second_profile")
+
+    # Windows cannot remove cache.db while the previous profile holds it open.
+    remove = shutil.rmtree
+
+    def remove_after_close(path):
+        assert path == folder
+        close.assert_called_once()
+        assert cache.cache is None
+        remove(path)
+
+    monkeypatch.setattr(shutil, "rmtree", remove_after_close)
+    profile.delete_profile("first_profile")
+    assert not folder.exists()
+    assert cache.get("saved") is None
+
+
 def test_load_with_nothing_saved_hides_the_extra_columns(store):
     prefs = columns.ColumnPrefs()
     prefs.load()
     assert prefs.show_extra is False
     assert not columns.EXTRA_COLUMNS & set(prefs.media)
+
+
+def test_toggle_preserves_saved_custom_columns(store):
+    prefs = columns.ColumnPrefs()
+    prefs.apply(["username"], [], save=True)
+    prefs.apply(["text"], [])
+    prefs.toggle_extra()
+    loaded = columns.ColumnPrefs()
+    loaded.load()
+    assert loaded.show_extra
+    assert "username" in loaded.media
+    assert "text" not in loaded.media
 
 
 def test_extra_columns_toggle_and_the_flag_is_saved(store):
@@ -355,6 +446,27 @@ def test_post_min_new_media_filter():
     assert filters.filter_post_rows(rows, _query(nodes)) == [rows[1]]
 
 
+def test_post_minimum_strips_whitespace_and_rejects_non_decimal():
+    minimum = SimpleNamespace(value=" 2 ")
+    query = _query({"#post_min_new_media_input": minimum})
+    rows = [{"new_media": 1}, {"new_media": 2}]
+    assert filters.filter_post_rows(rows, query) == [rows[1]]
+    minimum.value = "  "
+    assert filters.filter_post_rows(rows, query) == rows
+    minimum.value = "1.5"
+    with pytest.raises(filters.InvalidFilter, match="whole number"):
+        filters.filter_post_rows([], query)
+
+
+def test_post_id_error_uses_the_field_name_once():
+    def compare(value):
+        raise ValueError("invalid")
+
+    query = _query({"#post_post_id": SimpleNamespace(compare=compare)})
+    with pytest.raises(filters.InvalidFilter, match="Check the post id filter"):
+        filters.filter_post_rows([{"post_id": 1}], query)
+
+
 def test_media_info_counts_and_flags_an_empty_filter():
     rows = [
         {"unlocked": True, "downloaded": True, "media_id": 1, "mediatype": "images"},
@@ -370,3 +482,26 @@ def test_media_info_counts_and_flags_an_empty_filter():
 
 def test_cart_info_line():
     assert "[Queued: 2]" in info.cart_info(2, 1) and "[Active: 1]" in info.cart_info(2, 1)
+
+
+@pytest.mark.parametrize("failure", ["false", "error"])
+def test_toggle_reports_a_save_that_failed(monkeypatch, failure):
+    def refuse(key, value):
+        if failure == "error":
+            raise OSError("cache is read-only")
+        return False
+
+    monkeypatch.setattr(
+        columns, "cache", SimpleNamespace(get=lambda k, default=None: None, set=refuse)
+    )
+    prefs = columns.ColumnPrefs()
+    prefs.load()
+    assert prefs.toggle_extra() is False
+    # the columns still change for this session
+    assert prefs.show_extra and columns.EXTRA_COLUMNS <= set(prefs.media)
+
+
+def test_toggle_reports_a_save_that_worked(store):
+    prefs = columns.ColumnPrefs()
+    prefs.load()
+    assert prefs.toggle_extra() is True
