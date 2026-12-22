@@ -43,7 +43,6 @@ import logging
 import os
 import re
 import sqlite3
-import stat
 import sys
 import unicodedata
 import uuid
