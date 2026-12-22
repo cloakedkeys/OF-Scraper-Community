@@ -17,6 +17,8 @@ in a browser, was the one used until ``live_agora`` replaced it.
   to ``LIVE_INDIVIDUAL_MAX`` of them, as are chosen creators who aren't
   active subscriptions.
 - **Still live:** ``users/{username}/streams/active``.
+- **Sooner:** with ``--live-watch``, OnlyFans' own push notification makes the
+  watcher check straight away (see ``live_push``).
 
 Recordings go to
 ``{save_location}/OnlyFans/{username}/Livestreams/{username}_{YYYYMMDD_HHMMSS}_live.mp4``.
@@ -36,11 +38,13 @@ import ofscraper.utils.events as events
 import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.paths.common as common_paths
 import ofscraper.utils.system.ffmpeg as ffmpeg_finder
-from ofscraper.sites.onlyfans import live_agora
+from ofscraper.sites.onlyfans import live_agora, live_push
 from ofscraper.utils import username_match
 from ofscraper.utils.live import runtime as shared
 
 log = logging.getLogger("shared")
+
+PUSH_FILE = "live_push.json"  # in the profile folder
 
 _TARGET_CACHE: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "_onlyfans_live_target_cache", default=None
@@ -573,6 +577,17 @@ def recording_path(
     )
 
 
+def pushed(watcher):
+    """What a push does: the watcher checks who is live now."""
+
+    def check(said: dict):
+        # the names of what it holds, not what it says: that names a creator
+        log.debug(f"OnlyFans sent a push notification ({', '.join(sorted(map(str, said))) or 'unreadable'}); checking who is live")
+        watcher.request_poll()
+
+    return check
+
+
 def _session_proxy(c) -> str | None:
     return getattr(c, "proxy", None)
 
@@ -701,7 +716,33 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                 excluded_usernames=opts["excluded"],
             )
             watcher_token = _WATCHER.set(watcher)
-            await watcher.run(stop)
+            tasks = []
+            watched = {}
+
+            def noted(state=None, site=None, targets=None, **_):
+                # the creators each check is about, for the muted-notifications note
+                if state == "targets" and site == "onlyfans" and targets is not None:
+                    watched.clear()
+                    watched.update({t["accountId"]: t["username"] for t in targets if t.get("accountId") is not None})
+
+            if watch:
+                events.subscribe("live_poll", noted)
+                tasks = [
+                    asyncio.create_task(
+                        live_push.listen(c, common_paths.get_profile_path() / PUSH_FILE, pushed(watcher))
+                    ),
+                    asyncio.create_task(
+                        live_push.watch_muted(c, lambda: dict(watched), bool(watcher.include_following))
+                    ),
+                ]
+            try:
+                await watcher.run(stop)
+            finally:
+                if watch:
+                    events.unsubscribe("live_poll", noted)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
     finally:
         if watcher_token is not None:
             _WATCHER.reset(watcher_token)
