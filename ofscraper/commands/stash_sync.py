@@ -28,6 +28,7 @@ from contextlib import closing
 
 import ofscraper.db.creator_rows as creator_rows
 import ofscraper.db.postgres as postgres
+from ofscraper.sites import AmbiguousDatabaseSite
 from ofscraper.sites.fansly.constants import ORIGIN as FANSLY_ORIGIN
 from ofscraper.sites.fansly.normalize import hashtags
 from ofscraper.utils.string import html_lines
@@ -129,7 +130,7 @@ def make_title(text, limit=100):
 
 
 def site_of(database):
-    """The site a database belongs to: Fansly databases carry a site flag."""
+    """Read the database site, including files saved before site flags."""
     with closing(creator_rows.FileRows(database)) as rows:
         return rows.site
 
@@ -145,9 +146,13 @@ def read_rows(rows, site=ONLYFANS):
     tables = rows.tables()
     username = None
     if "profiles" in tables:
-        # the one saved last, which has the highest id
-        profiles = rows.select("profiles", ["username", "id"])
-        username = max(profiles, key=lambda row: sqlite_order(row[1]))[0] if profiles else None
+        # A creator can return to a name saved earlier. Legacy files only have row IDs.
+        seen = "last_seen_at" if "last_seen_at" in rows.columns("profiles") else "NULL"
+        profiles = rows.select("profiles", ["username", "id", seen])
+        if profiles:
+            username = max(
+                profiles, key=lambda row: (sqlite_order(row[2] or None), sqlite_order(row[1]))
+            )[0]
 
     # a bought message is saved in posts too, under the message's ID
     message_ids = (
@@ -229,7 +234,11 @@ def read_creators(creators):
     skipped = []
     for rows in creators:
         with closing(rows):
-            site = rows.site
+            try:
+                site = rows.site
+            except AmbiguousDatabaseSite as error:
+                skipped.append({"database": rows.name, "skipped": str(error)})
+                continue
             if site not in SITES:
                 skipped.append({"database": rows.name, "skipped": f"{site} database; this site isn't supported"})
                 continue
