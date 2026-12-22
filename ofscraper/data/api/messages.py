@@ -16,6 +16,7 @@ import traceback
 
 import arrow
 
+import ofscraper.classes.of.fields as fields
 import ofscraper.data.api.common.incomplete as incomplete
 import ofscraper.data.api.common.logs.strings as common_logs
 import ofscraper.data.api.common.scan_range as scan_range
@@ -260,6 +261,7 @@ async def scrape_messages(
                 has_more = data.get("hasMore", False)
                 if not batch:
                     break
+                fields.warn_missing(batch, fields.MESSAGE)
 
                 # Extract timestamps and IDs
                 # an undated message is kept; it doesn't count as the oldest
