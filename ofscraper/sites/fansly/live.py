@@ -682,12 +682,9 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
         # the lookup of every followed creator, in lookups["misses"] and its
         # warning; a space keeps it apart from any username
         FOLLOWING_TARGETS_KEY = "followed creators"
-        # the creators Fansly lists choose, read once, as -u names are
-        try:
-            list_keep, list_skip = await fansly_scrape.list_scope(c)
-        except Exception as e:
-            log.warning(f"Fansly: couldn't read the lists --user-list and --black-list name, so they're not applied: {e}")
-            list_keep, list_skip = None, set()
+        # the creators Fansly lists choose (ids to keep, ids to leave out), kept once read, as -u names
+        # are. Until they can be read a check fails, so nobody on a --black-list list is recorded
+        list_ids = None
 
         async def _get_following_set():
             nonlocal following_set
@@ -801,7 +798,7 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
                 else:
                     targets = resolved_cache.get(key, [])
                 for target in targets:
-                    if target["accountId"] not in seen:
+                    if target["accountId"] not in seen and target["accountId"] not in list_ids[1]:
                         seen.add(target["accountId"])
                         out.append(target)
             return out
@@ -856,7 +853,7 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
             return [r for r in results if isinstance(r, dict)]
 
         async def fetch_online():
-            nonlocal announced_no_targets, following_set, following_targets
+            nonlocal announced_no_targets, following_set, following_targets, list_ids
             lookups["poll"] += 1
             if opts["refresh_users"] and refresh_due(lookups):
                 resolved_cache.clear()
@@ -864,6 +861,7 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
                 filtered_cache.clear()
                 following_set = None
                 following_targets = None
+                list_ids = None
             include_following, extra_names, active_usernames, excluded = runtime.LiveWatcher.effective_scope(
                 watcher, opts
             )
@@ -880,6 +878,13 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
                     warn_streak(streaks, "poll")
                     log_poll_state([])
                     return []
+
+                if list_ids is None:
+                    try:
+                        list_ids = await fansly_scrape.list_scope(c)
+                    except Exception as e:
+                        raise RuntimeError(f"couldn't read the lists --user-list and --black-list name: {e}") from e
+                list_keep, list_skip = list_ids
 
                 # Individual search (-fi) with explicit usernames only (Following OFF)
                 if not include_following and search_mode == "individual":
@@ -978,6 +983,10 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
                 followed_targets = (
                     await _get_following_targets() if include_following and opts["tui"] else []
                 )
+                followed_targets = [
+                    t for t in followed_targets
+                    if t["accountId"] not in list_skip and (list_keep is None or t["accountId"] in list_keep)
+                ]
                 runtime.emit_targets(
                     "fansly",
                     followed_targets,
