@@ -148,3 +148,8 @@ def test_a_missing_list_is_named_and_unnamed_lists_are_skipped(monkeypatch):
     monkeypatch.setattr(lists, "get_lists", AsyncMock(return_value=[{"id": 3, "name": None}]))
     with pytest.raises(RuntimeError, match="omit"):
         asyncio.run(lists.members_for_names(["omit"], require_all=True))
+
+
+@pytest.mark.parametrize("flag, dest", [("--user-list", "userlist"), ("--black-list", "blacklist")])
+def test_a_list_name_can_hold_a_space(flag, dest):
+    assert sorted(_parse([flag, "My List, Other"])[dest]) == ["my list", "other"]
