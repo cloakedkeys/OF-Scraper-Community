@@ -90,6 +90,22 @@ def _no_fansly_live_socket(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_onlyfans_socket(request, monkeypatch):
+    # OnlyFans --live-watch opens the site's real socket; a watch-mode test
+    # would reach it. Only the socket's own tests, with a local server, run it.
+    if request.module.__name__.rsplit(".", 1)[-1] == "test_onlyfans_site_socket":
+        yield
+        return
+    from ofscraper.sites.onlyfans import site_socket
+
+    async def idle(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(site_socket, "listen", idle)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_exit_status():
     # exit_status holds process-wide state (e.g. PARTIAL from an incomplete scan
     # or failed creator); reset it around every test so one test can't leak its
