@@ -344,3 +344,54 @@ def test_user_lists_stop_on_an_empty_page_that_says_there_is_more(monkeypatch):
     with pytest.raises(RuntimeError, match="offset"):
         collect(lambda c: lists.scrape_for_list(c, strict=True), server)
     assert server.offsets == [0]
+
+
+class FailingServer(SubscriptionServer):
+    """Refuses every page from fail_at on, or times out when status is None."""
+
+    def __init__(self, fail_at, status):
+        super().__init__(30, 10)
+        self.fail_at, self.status = fail_at, status
+
+    @asynccontextmanager
+    async def requests_async(self, *, url):
+        if int(parse_qs(urlsplit(url).query)["offset"][0]) < self.fail_at:
+            async with super().requests_async(url=url) as r:
+                yield r
+        elif self.status is None:
+            raise asyncio.TimeoutError
+        else:
+            yield SimpleNamespace(status=self.status)
+
+
+def read_all(monkeypatch, server, account):
+    @asynccontextmanager
+    async def session(**kwargs):
+        yield server
+
+    fake = SimpleNamespace(session=SimpleNamespace(aget_subscription_session=session))
+    monkeypatch.setattr(subscriptions.manager, "Manager", fake)
+    # the app adds this method to its logger
+    monkeypatch.setattr(subscriptions.log, "traceback_", lambda *args: None, raising=False)
+    return subscriptions.get_all_subscriptions(0, account=account)
+
+
+@pytest.mark.parametrize("account", ["active", "expired"])
+@pytest.mark.parametrize("status,reason", [(401, "HTTP 401"), (None, "TimeoutError")])
+def test_a_list_that_failed_to_load_isnt_shown_as_empty(monkeypatch, caplog, account, status, reason):
+    assert read_all(monkeypatch, FailingServer(0, status), account) == []
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert f"{account} subscriptions couldn't be loaded" in warning
+    assert reason in warning
+
+
+def test_a_list_cut_short_keeps_what_it_has_and_says_so(monkeypatch, caplog):
+    found = read_all(monkeypatch, FailingServer(20, 500), "active")
+    assert [user["id"] for user in found] == list(range(20))
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert "incomplete" in warning and "20" in warning and "HTTP 500" in warning
+
+
+def test_an_account_without_subscriptions_gets_no_warning(monkeypatch, caplog):
+    assert read_all(monkeypatch, SubscriptionServer(0, 10), "active") == []
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
