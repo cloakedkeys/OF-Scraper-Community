@@ -101,9 +101,9 @@ In `--daemon` mode, each pass logs its outcome and resets the status for the nex
 
 **Docker restart policies:** a file or creator that keeps failing makes every run exit `4`. With `restart: on-failure` on a one-off run, Docker starts the container again straight after each run, so it loops without a pause. Run the container with `--daemon` and `restart: unless-stopped` instead: the daemon waits between passes, and a failed pass doesn't stop it.
 
-## Features only this fork has
+## Features added since 3.14.7
 
-Upstream's docs do not cover these:
+The older documentation doesn't cover these:
 
 - **Fansly** as a second site:
   - `--site`, the profile's `site.json`, and `fansly_auth.json`.

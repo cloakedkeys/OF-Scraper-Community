@@ -6,7 +6,7 @@
 
 **Download what you're subscribed to on OnlyFans and Fansly, from the command line.**
 
-A community-maintained fork of [datawhores/OF-Scraper](https://github.com/datawhores/OF-Scraper), with the fixes users have reported since upstream stopped updating.
+The community-maintained edition of [datawhores/OF-Scraper](https://github.com/datawhores/OF-Scraper). Both projects share the same code and are released separately.
 
 [![Latest release](https://img.shields.io/github/v/release/cloakedkeys/OF-Scraper-Community?label=release&color=00a8e8)](https://github.com/cloakedkeys/OF-Scraper-Community/releases/latest)
 [![Tests](https://github.com/cloakedkeys/OF-Scraper-Community/actions/workflows/codecov.yml/badge.svg)](https://github.com/cloakedkeys/OF-Scraper-Community/actions/workflows/codecov.yml)
@@ -24,13 +24,13 @@ A community-maintained fork of [datawhores/OF-Scraper](https://github.com/datawh
 
 > **OF-Scraper can't get past paywalls.** You need a subscription to a creator, and you can only download what your account can already see.
 
-## Why this fork
+## Features
 
-Upstream hasn't been updated since April 2026. This fork keeps it working:
+Fixes and features go into both this repo and [datawhores/OF-Scraper](https://github.com/datawhores/OF-Scraper), so either one works. Highlights:
 
 | | |
 |---|---|
-| 🔐 **DRM video** | Protected videos download and decrypt again, with ffmpeg 6, 7 and 8+. |
+| 🔐 **DRM video** | Protected videos download and decrypt, with ffmpeg 6, 7 and 8+. |
 | 🌐 **Fansly** | Posts, messages, purchases, labels (profile walls) and livestreams, alongside OnlyFans. `--user-list` and `--black-list` use your Fansly lists. |
 | 🐍 **Python 3.11 to 3.15** | Tested in CI on the oldest and newest supported versions. |
 | 🛠️ **Bug fixes** | Dozens of reported bugs fixed, with tests that guard them. See the [releases](https://github.com/cloakedkeys/OF-Scraper-Community/releases). |
@@ -84,7 +84,7 @@ pip install -U ofscraper-community
 
 ### Installed as `ofscraper`?
 
-[datawhores/OF-Scraper](https://github.com/datawhores/OF-Scraper) releases this same code to PyPI as `ofscraper`. The two packages are released separately, so either one can be a version ahead of the other for a while. Version 3.14.7 and older are upstream's old code, without these fixes.
+[datawhores/OF-Scraper](https://github.com/datawhores/OF-Scraper) releases this same code to PyPI as `ofscraper`. The two packages are released separately, so either one can be a version ahead of the other for a while. Version 3.14.7 and older are from before the two shared their code, and lack these fixes.
 
 - **To keep `ofscraper`:** update it with `uv tool upgrade ofscraper`, `pipx upgrade ofscraper`, or `pip install -U ofscraper`.
 - **To switch to `ofscraper-community`:** both packages install the same `ofscraper` command, so keep only one:
@@ -240,7 +240,7 @@ Put the full path to the ffmpeg program in `binary_options` → `ffmpeg` in your
 <details>
 <summary><b>It says to update to 3.14.7</b></summary>
 
-3.14.7 is the last of upstream's old `ofscraper` releases on PyPI, and it's older than this fork's code. Version 3.15.0 and later no longer show that message. From 3.16.2 the update check looks up `ofscraper-community`; from 3.17.0 it looks up the package you installed (`ofscraper-community`, or `ofscraper`, which `datawhores/OF-Scraper` now publishes from the same code).
+3.14.7 is the last `ofscraper` release on PyPI from before the two projects shared their code. Version 3.15.0 and later no longer show that message. From 3.16.2 the update check looks up `ofscraper-community`; from 3.17.0 it looks up the package you installed (`ofscraper-community`, or `ofscraper`, which `datawhores/OF-Scraper` now publishes from the same code).
 
 </details>
 
@@ -251,7 +251,7 @@ Newer versions save the second one as `name_<media_id>` instead. To recover file
 
 </details>
 
-## Fork-only features
+## More features
 
 - **Skip a model during `--scrape-paid`:** `--excluded-username` now works with `--scrape-paid`. Separate several names with commas.
 
@@ -324,7 +324,7 @@ Example cron job (every 3 hours, with `--auth-fail` so it never hangs waiting fo
 
 ## Reporting a problem
 
-Open an issue [in this repo](https://github.com/cloakedkeys/OF-Scraper-Community/issues), not upstream's.
+Open an issue [in this repo](https://github.com/cloakedkeys/OF-Scraper-Community/issues). Fixes made here go to datawhores/OF-Scraper too.
 
 Include a debug log. Run with `--log debug`, then attach the newest file from `~/.config/ofscraper/logging/`. Check it for personal details before posting.
 
