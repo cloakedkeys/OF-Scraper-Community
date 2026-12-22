@@ -404,7 +404,43 @@ def test_a_recorded_streams_details_are_saved_in_the_database(
     ended = row.pop("finished_at")
     assert ended == finished if isinstance(finished, str) else bool(ended) is finished
     assert row == {"stream_id": 11, "text": "Hi all", "price": 10, "paid": 1,
-                   "created_at": STREAM["startedAt"], "model_id": 1}
+                   "created_at": STREAM["startedAt"], "duration": None, "views_count": None, "model_id": 1}
+
+
+def test_the_length_is_the_recordings_and_the_views_are_read_while_its_on(monkeypatch, onlyfans_settings, database):
+    import av
+
+    onlyfans_settings(live=True)
+    monkeypatch.setattr(live, "_LOOK_EVERY", 0.01)
+    views = iter(range(3, 1000))
+    on = [True]
+    monkeypatch.setattr(live, "active_stream", lambda c, username: asyncio.sleep(
+        0, {**STREAM, "viewsCount": next(views)} if on[0] else {}))
+    install_session(monkeypatch, Client(Response(404)))
+
+    async def online(c, checks=None):
+        return [{"accountId": 1, "username": "creator_a"}]
+
+    async def capture(c, out, **kwargs):
+        out.parent.mkdir(parents=True)
+        with av.open(str(out), "w") as video:
+            sound = video.add_stream("pcm_s16le", rate=8000, layout="mono")
+            frame = av.AudioFrame(format="s16", layout="mono", samples=16000)
+            frame.sample_rate = 8000
+            video.mux(sound.encode(frame))
+            video.mux(sound.encode(None))
+        while next(views) < 8:
+            await asyncio.sleep(0.02)
+        on[0] = False
+        return [out]
+
+    monkeypatch.setattr(live, "get_online_streams", online)
+    monkeypatch.setattr(live_agora, "capture", capture)
+    asyncio.run(live.run(False, asyncio.Event()))
+    (row,) = saved_streams(database)
+    assert row["duration"] == 2
+    # not the 3 it began with: the last count given before it was over
+    assert row["views_count"] > 3
 
 
 def test_a_stream_nothing_was_recorded_of_isnt_saved(monkeypatch, onlyfans_settings, database):

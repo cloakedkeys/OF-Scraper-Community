@@ -15,22 +15,29 @@ CREATE TABLE IF NOT EXISTS livestreams (
     paid INTEGER,
     created_at TIMESTAMP,
     finished_at TIMESTAMP,
+    duration INTEGER,
+    views_count INTEGER,
     model_id INTEGER,
     PRIMARY KEY (id),
     UNIQUE (stream_id,model_id)
 )
 """
 livestreamsInsert = """INSERT INTO livestreams(
-stream_id,text,price,paid,created_at,finished_at,model_id)
-VALUES (?,?,?,?,?,?,?)"""
+stream_id,text,price,paid,created_at,finished_at,duration,views_count,model_id)
+VALUES (?,?,?,?,?,?,?,?,?)"""
 # a stream recorded in several goes keeps one row, which gets what's known by now
 livestreamsSave = (
     livestreamsInsert
     + """ ON CONFLICT (stream_id,model_id) DO UPDATE SET
 text=excluded.text, price=excluded.price, paid=excluded.paid, created_at=excluded.created_at,
-finished_at=COALESCE(excluded.finished_at, livestreams.finished_at);"""
+finished_at=COALESCE(excluded.finished_at, livestreams.finished_at),
+duration=COALESCE(livestreams.duration + excluded.duration, excluded.duration, livestreams.duration),
+views_count=COALESCE(excluded.views_count, livestreams.views_count);"""
 )
-_COLUMNS = ("stream_id", "text", "price", "paid", "created_at", "finished_at", "model_id")
+_COLUMNS = (
+    "stream_id", "text", "price", "paid", "created_at", "finished_at",
+    "duration", "views_count", "model_id",
+)
 LIVESTREAMS = rebuild.TableSpec(
     "livestreams", livestreamsCreate, livestreamsInsert, _COLUMNS, keys=_COLUMNS
 )
@@ -45,8 +52,11 @@ def create_livestreams_table(conn=None, **kwargs):
 
 @wrapper.operation_wrapper_async
 def save_livestream(
-    stream_id, text, price, paid, created_at, finished_at, model_id=None, conn=None, **kwargs
+    stream_id, text, price, paid, created_at, finished_at,
+    duration=None, views_count=None, model_id=None, conn=None, **kwargs
 ):
+    """Save what's known of a stream after recording it. ``duration`` is what was recorded
+    this time, in seconds: it's added to what was recorded of the stream before."""
     with contextlib.closing(conn.cursor()) as cur:
         cur.execute(
             livestreamsSave,
@@ -57,6 +67,8 @@ def save_livestream(
                 paid,
                 wrapper.date_value(conn, created_at),
                 wrapper.date_value(conn, finished_at),
+                duration,
+                views_count,
                 model_id,
             ],
         )

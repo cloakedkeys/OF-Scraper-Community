@@ -524,7 +524,7 @@ TABLES = {
     },
     "livestreams": {
         "summary": "One row per OnlyFans livestream recorded with `--live` or `--live-watch`.",
-        "written_by": "The recorder (`ofscraper/sites/onlyfans/live.py`) saves a stream's details when its recording ends (`save_livestream` in `ofscraper/db/operations_/livestreams.py`). A stream nothing was recorded of gets no row.\n\n- **Source:** OnlyFans describes a stream only while it's on, so the details are read when recording starts and once more when it ends.\n- **Recorded again:** a stream recorded in several goes keeps one row, updated each time. A known `finished_at` isn't cleared.\n- **Older databases:** the table is made at the next start, on SQLite and PostgreSQL. Merge Databases, `postgres_import` and `postgres_export` carry the rows.\n- **Fansly:** not saved here; a Fansly recording has its details in the `.json` file next to it.\n- **Deletes:** the app never deletes rows.\n- **Unique key:** `UNIQUE (stream_id, model_id)`.",
+        "written_by": "The recorder (`ofscraper/sites/onlyfans/live.py`) saves a stream's details when its recording ends (`save_livestream` in `ofscraper/db/operations_/livestreams.py`). A stream nothing was recorded of gets no row.\n\n- **Source:** OnlyFans describes a stream only while it's on, so the details are read when recording starts, every 5 minutes while it goes on (for the view count) and once more when it ends.\n- **Recorded again:** a stream recorded in several goes keeps one row, updated each time. A known `finished_at` or `views_count` isn't cleared, and `duration` adds up.\n- **Older databases:** the table is made at the next start, on SQLite and PostgreSQL. Merge Databases, `postgres_import` and `postgres_export` carry the rows.\n- **Fansly:** not saved here; a Fansly recording has its details in the `.json` file next to it.\n- **Deletes:** the app never deletes rows.\n- **Unique key:** `UNIQUE (stream_id, model_id)`.",
         "columns": {
             "id": "Row id (`INTEGER PRIMARY KEY`), internal only.",
             "stream_id": "The site stream id. It isn't the id of the post a creator may save the stream as.",
@@ -533,6 +533,8 @@ TABLES = {
             "paid": "Truthy when the stream could be watched: free, or paid for.",
             "created_at": "When the stream started.",
             "finished_at": "When the stream ended: OnlyFans' time if it gave one, else when the recording found it over. `NULL` when the recording was stopped first.",
+            "duration": "How much of the stream was recorded, in seconds, from the recording itself. Shorter than the stream when recording began late or was stopped.",
+            "views_count": "The last view count OnlyFans gave while the stream was recorded, so up to 5 minutes before its end. `NULL` when it gave none.",
             "model_id": "The creator account id the row belongs to.",
         },
     },

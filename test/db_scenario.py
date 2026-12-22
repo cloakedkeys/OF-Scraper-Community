@@ -280,9 +280,10 @@ async def scenario():
     out["story ids one"] = await stories.get_all_stories_ids(**one)
     out["story ids two"] = await stories.get_all_stories_ids(**two)
     # a stream recorded twice keeps one row, and the end it was given first
-    await livestreams.save_livestream(70, "", 4.99, False, DAY1, DAY2, **one)
-    await livestreams.save_livestream(70, "a stream", 4.99, True, DAY1, None, **one)
+    await livestreams.save_livestream(70, "", 4.99, False, DAY1, DAY2, duration=60, views_count=5, **one)
+    await livestreams.save_livestream(70, "a stream", 4.99, True, DAY1, None, duration=30, **one)
     await livestreams.save_livestream(BIG, "", 0, True, DAY3_OFFSET, None, **one)
+    await livestreams.save_livestream(BIG, "", 0, True, DAY3_OFFSET, None, duration=9, views_count=8, **one)
     await livestreams.save_livestream(70, "", 0, True, DAY1, None, **two)
     out["streams one"] = await livestreams.get_livestreams(**one)
     out["streams two"] = await livestreams.get_livestreams(**two)
@@ -452,8 +453,9 @@ def check(result):
     assert [row["stream_id"] for row in result["streams one"]] == [70, BIG]
     assert result["streams one"][0] == {
         "stream_id": 70, "text": "a stream", "price": 4.99, "paid": 1,
-        "created_at": DAY1, "finished_at": DAY2, "model_id": ONE,
+        "created_at": DAY1, "finished_at": DAY2, "duration": 90, "views_count": 5, "model_id": ONE,
     }
+    assert [result["streams one"][1][key] for key in ("duration", "views_count")] == [9, 8]
     assert [(row["stream_id"], row["finished_at"]) for row in result["streams two"]] == [(70, None)]
     assert result["label posts one"] == [10, 11]
     assert result["label posts two"] == [10]

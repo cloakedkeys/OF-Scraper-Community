@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS livestreams (
     paid BOOLEAN,
     created_at TIMESTAMPTZ,
     finished_at TIMESTAMPTZ,
+    duration BIGINT,
+    views_count BIGINT,
     model_id BIGINT NOT NULL,
     UNIQUE (stream_id, model_id)
 )""",
