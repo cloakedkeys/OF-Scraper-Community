@@ -1,13 +1,16 @@
 """Media the post filters leave out is reported once per creator, by setting."""
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 
 import ofscraper.__main__  # noqa: F401  (import order: avoids a circular import)
 import ofscraper.classes.of.posts as posts_
 import ofscraper.filters.media.filters as filters
+import ofscraper.managers.manager as manager_
 import ofscraper.utils.settings as settings
+from ofscraper.classes.of.models import Model
 from ofscraper.managers.postcollection import PostCollection
 from ofscraper.utils.args.main import AutoDotDict
 from ofscraper.utils.args.parse.commands.main import program
@@ -60,6 +63,135 @@ def skip_lines(caplog):
 
 
 AGAIN = " (--force-all downloads them again, or manual --url for one post)"
+
+
+OTHER = '<p>Say hi!<br /><a href="https://onlyfans.com/{0}/c88">https://onlyfans.com/{0}/c88</a></p>'
+
+
+def message(item_id, text, price=0, files=1, date="2024-05-01T10:00:00+00:00"):
+    return {**item(item_id, text, ("photo",) * files), "price": price, "createdAt": date, "postedAt": None}
+
+
+def kept_messages(messages, responsetype="Messages"):
+    collection = PostCollection(model_id=MODEL_ID, username=USERNAME)
+    collection.add_posts([posts_.Post(m, MODEL_ID, USERNAME, responsetype) for m in messages], actions=["download"])
+    return {m.post_id for m in collection.get_media_to_download()}
+
+
+@pytest.fixture
+def subscription(monkeypatch):
+    """The creator as the subscription list has them."""
+
+    def build(**data):
+        model = Model({"id": MODEL_ID, "username": USERNAME, "subscribedByData": {"status": None, **data}})
+        manager = SimpleNamespace(current_model_manager=SimpleNamespace(get_model={USERNAME: model}.get))
+        monkeypatch.setattr(manager_, "Manager", manager)
+
+    return build
+
+
+def test_block_ads_leaves_out_free_messages_that_send_you_to_another_creator(run_with):
+    run_with("--block-ads")
+    messages = [
+        message(1, OTHER.format("another_creator")),
+        message(2, 'Go say hi to <a href="/another.one">@another.one</a>', files=3),
+        message(3, "https://onlyfans.com/123/another_creator"),
+        # ordinary messages: a paid collaboration, a big free set, the creator's own page, no page at all
+        message(4, "New video with @another_creator", price=12),
+        message(5, "Our whole weekend, with @another_creator", files=4),
+        message(6, OTHER.format("A_Creator")),
+        message(7, '<a href="https://onlyfans.com/a_creator/c1">https://onlyfans.com/a_crea...</a>'),
+        message(8, "write to me@example.com or see https://onlyfans.com/my/chats and https://onlyfans.com/123456"),
+        message(9, None),
+    ]
+    assert kept_messages(messages) == {4, 5, 6, 7, 8, 9}
+    # a timeline post that tags someone is often a collaboration
+    assert kept_messages(messages, "Timeline") == set(range(1, 10))
+
+
+def test_other_creators_messages_stay_without_block_ads(run_with):
+    run_with()
+    assert kept_messages([message(1, OTHER.format("another_creator"))]) == {1}
+
+
+@pytest.mark.parametrize("data, kept", [
+    ({"expiredAt": "2024-05-02T00:00:00+00:00"}, {1, 3, 4}),
+    # renews, still running, or unknown
+    ({"expiredAt": "2024-05-02T00:00:00+00:00", "renewedAt": "2024-05-02T00:00:00+00:00"}, {1, 2, 3, 4}),
+    ({"expiredAt": "2999-05-02T00:00:00+00:00"}, {1, 2, 3, 4}),
+    ({}, {1, 2, 3, 4}),
+])
+def test_block_ads_leaves_out_free_messages_sent_after_the_subscription_ended(run_with, subscription, data, kept):
+    run_with("--block-ads")
+    subscription(**data)
+    later = "2024-05-03T10:00:00+00:00"
+    assert kept_messages([
+        message(1, "while subscribed"), message(2, "miss me?", date=later),
+        message(3, "new video", price=9, date=later), message(4, "a full set", files=4, date=later),
+    ]) == kept
+
+
+def test_a_post_id_given_as_text_or_number_is_one_post(run_with):
+    run_with("--text", "--force-all")
+    numeric = posts_.Post(item(8, "numeric"), MODEL_ID, USERNAME, "Timeline")
+    text = posts_.Post(item(8, "text"), MODEL_ID, USERNAME, "Timeline")
+    text.post["id"] = "8"
+    collection = PostCollection(MODEL_ID, USERNAME)
+    collection.add_post(numeric, actions=["download"])
+    collection.add_post(text, actions=["download"])
+    assert len(collection.posts) == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("overwrite", [False, True])
+@pytest.mark.parametrize("other_area", ["Messages", "Stories", "Profile"])
+def test_same_id_in_different_areas_keeps_independent_actions(
+    run_with, reverse, other_area, overwrite
+):
+    opts = run_with("--text", "--force-all")
+    opts.actions = ["like", "download"]
+    post = posts_.Post(item(8, "post"), MODEL_ID, USERNAME, "Timeline")
+    other = posts_.Post(item(8, "other"), MODEL_ID, USERNAME, other_area)
+    other.post["media"][0]["id"] = 81
+    collection = PostCollection(MODEL_ID, USERNAME)
+    for candidate in ([other, post] if reverse else [post, other]):
+        actions = ["download", "text"]
+        if candidate is post:
+            actions.append("like")
+        collection.add_post(candidate, actions=actions, overwrite=overwrite)
+
+    assert sorted(m.id for m in collection.get_media_to_download()) == [80, 81]
+    assert collection.find_media_item(80).post is post
+    assert collection.find_media_item(81).post is other
+    assert collection.get_posts_to_like() == [post]
+    assert {p.text for p in collection.get_posts_for_text_download()} == {"post", "other"}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("area, kind", [("Timeline", "post"), ("Messages", "message")])
+@pytest.mark.parametrize("locked", [False, True])
+def test_real_copies_keep_the_viewable_media_and_both_actions(
+    run_with, reverse, area, kind, locked
+):
+    opts = run_with("--text", "--force-all")
+    opts.actions = ["like", "download"]
+    original = posts_.Post(item(8, "original"), MODEL_ID, USERNAME, area)
+    original.post["isOpened"] = not locked
+    original.post["media"][0]["canView"] = not locked
+    purchase = posts_.Post(item(8, "purchase"), MODEL_ID, USERNAME, "Paid")
+    purchase.post["responseType"] = kind
+    collection = PostCollection(MODEL_ID, USERNAME)
+    for candidate in ([purchase, original] if reverse else [original, purchase]):
+        actions = ["download"] if candidate is purchase else ["text", "metadata", "like"]
+        collection.add_post(candidate, actions=actions)
+
+    expected = purchase if locked else original
+    assert collection.posts == [expected]
+    assert [m.post for m in collection.get_media_to_download()] == [expected]
+    assert [m.post for m in collection.get_media_for_metadata()] == [expected]
+    assert collection.get_posts_for_text_download() == [expected]
+    assert collection.get_posts_to_like() == ([original] if area == "Timeline" and not locked else [])
+    assert not filters.is_purchased_copy(expected.all_media[0])
 
 
 def test_media_left_out_by_block_ads_is_reported(run_with, caplog):
@@ -158,3 +290,23 @@ def test_metadata_run_hint_says_force_all_checks_them_again(run_with, monkeypatc
         "[a_creator] 1 media left out: 1 already downloaded"
         " (--force-all updates their metadata too)"
     ]
+
+
+@pytest.mark.parametrize("action", ["like", "unlike"])
+@pytest.mark.parametrize("selection, expected", [
+    (["--post-id", "2"], [2]),
+    (["--after", "2024-05-02", "--before", "2024-05-03"], [2, 3]),
+    (["--post-id", "1", "--after", "2024-05-02"], []),
+])
+def test_pinned_actions_respect_post_scope(run_with, action, selection, expected):
+    opts = run_with("--text", *selection)
+    opts.actions = [action, "download"]
+    collection = PostCollection(model_id=MODEL_ID, username=USERNAME)
+    for i in (1, 2, 3, 4):
+        row = item(i, "caption")
+        row.update(postedAt=f"2024-05-0{i}T00:00:00Z", isFavorite=action == "unlike")
+        collection.add_post(
+            posts_.Post(row, MODEL_ID, USERNAME, "Pinned"), actions=["like", "text"]
+        )
+    assert sorted(p.id for p in collection.get_posts_to_like()) == expected
+    assert sorted(p.id for p in collection.get_posts_for_text_download()) == expected

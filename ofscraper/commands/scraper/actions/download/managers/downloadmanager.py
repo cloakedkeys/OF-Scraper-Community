@@ -489,12 +489,15 @@ class DownloadManager:
 
     def _downloadspace(self, ele=None):
         """Stop when the disk ele is saved on (save_location's, or the one a
-        type_options entry sets for it) is below the free-space limit"""
+        type_options or creator_options entry sets for it) is below the
+        free-space limit"""
         import ofscraper.classes.placeholder as placeholder
 
         if settings.get_settings().system_free_min <= 0:
             return  # no limit: nothing to measure
-        folder = None if ele is None else system.save_folder(placeholder.media_type_keys(ele))
+        folder = None if ele is None else system.save_folder(
+            placeholder.media_type_keys(ele), placeholder.creator_keys(ele)
+        )
         if not system.check_free_size(folder):
             system.alert_full(folder)
             raise Exception(of_env.getattr("SPACE_DOWNLOAD_MESSAGE"))
@@ -525,12 +528,11 @@ class DownloadManager:
         if not pathlib.Path(path).exists():
             s = f"{get_medialog(ele)} {path} was not created"
             raise Exception(s)
-        elif total - pathlib.Path(path).absolute().stat().st_size > 500:
-            s = f"{get_medialog(ele)} {name} size mixmatch target: {total} vs current file: {pathlib.Path(path).absolute().stat().st_size}"
-            raise Exception(s)
-        elif (total - pathlib.Path(path).absolute().stat().st_size) < 0:
-            s = f"{get_medialog(ele)} {path} size mixmatch target item too large: {total} vs current file: {pathlib.Path(path).absolute().stat().st_size}"
-            raise Exception(s)
+        actual = pathlib.Path(path).stat().st_size
+        if actual != total:
+            raise ValueError(
+                f"{get_medialog(ele)} {name} size mismatch, expected {total} bytes, got {actual}"
+            )
 
     async def _force_download(self, ele, username, model_id, skip_permanent=None):
         """Save the item as downloaded with no file. skip_permanent marks a

@@ -18,7 +18,8 @@ in a browser, was the one used until ``live_agora`` replaced it.
   active subscriptions.
 - **Still live:** ``users/{username}/streams/active``.
 - **Sooner:** with ``--live-watch``, OnlyFans' own socket says when a stream
-  starts, and that creator is checked straight away (see ``live_start``).
+  starts, and that creator is checked straight away (see ``live_start``). Its
+  push notification makes the watcher check too (see ``live_push``).
 
 Recordings go to
 ``{save_location}/OnlyFans/{username}/Livestreams/{username}_{YYYYMMDD_HHMMSS}_live.mp4``.
@@ -38,11 +39,19 @@ import ofscraper.utils.events as events
 import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.paths.common as common_paths
 import ofscraper.utils.system.ffmpeg as ffmpeg_finder
-from ofscraper.sites.onlyfans import live_agora, live_start, mark_read, site_socket
+from ofscraper.sites.onlyfans import (
+    live_agora,
+    live_push,
+    live_start,
+    mark_read,
+    site_socket,
+)
 from ofscraper.utils import username_match
 from ofscraper.utils.live import runtime as shared
 
 log = logging.getLogger("shared")
+
+PUSH_FILE = "live_push.json"  # in the profile folder
 
 _TARGET_CACHE: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "_onlyfans_live_target_cache", default=None
@@ -123,32 +132,132 @@ async def still_live(c, username):
         return None
 
 
-async def _list_members(names) -> list:
-    """Members of custom lists or built-in subscription lists, read strictly."""
-    import ofscraper.data.api.subscriptions.lists as lists
-    import ofscraper.data.api.subscriptions.subscriptions as subscriptions
-    from ofscraper.managers.model import ModelManager
+async def active_stream(c, username) -> dict:
+    """The creator's current stream as OnlyFans describes it; empty when it doesn't."""
+    try:
+        async with c.requests_async(url=_stream_active_url(username)) as r:
+            data = await r.json_() if 200 <= r.status < 300 else None
+            return data if isinstance(data, dict) else {}
+    except Exception as e:
+        log.debug(f"{username}: couldn't read the stream's details: {e}")
+        return {}
 
-    names = {str(n).strip().lower() for n in names or () if str(n).strip()}
-    if not names:
-        return []
-    reserved = ModelManager.built_in_lists("RESERVED")
-    active = bool(names & (reserved | ModelManager.built_in_lists("ACTIVE")))
-    expired = bool(names & (reserved | ModelManager.built_in_lists("EXPIRED")))
-    custom = names - ModelManager.built_in_lists("RESERVED", "ACTIVE", "EXPIRED")
-    chosen = [x for x in await lists.get_lists(strict=True) if str(x.get("name")).lower() in custom] if custom else []
-    members = await lists.get_list_users(chosen, strict=True) if chosen else []
-    if active or expired:
-        async with manager.Manager.session.aget_subscription_session(
-            sem_count=of_env.getattr("SUBSCRIPTION_SEMS"),
-        ) as c:
-            if active:
-                async for page in subscriptions.scrape_subscriptions_active(c, strict=True):
-                    members.extend(page)
-            if expired:
-                async for page in subscriptions.scrape_subscriptions_disabled(c, strict=True):
-                    members.extend(page)
-    return members
+
+async def _price_to_join(c, username) -> str | None:
+    """What a stream that isn't paid for costs, from the site; None when that
+    isn't why it can't be joined, or the site doesn't say."""
+    data = await active_stream(c, username)
+    # not canJoin: that one is about streaming together with the creator
+    if data.get("isOpened") is not False or not float(data.get("price") or 0) > 0:
+        return None
+    return f"{float(data['price']):.2f}".removesuffix(".00")
+
+
+# how often the view count is read while a stream is recorded: OnlyFans gives none once it's over
+_LOOK_EVERY = 300
+
+
+class _Recorded:
+    """The stream being recorded, told from one the creator starts after it."""
+
+    def __init__(self, c, username):
+        self._session, self._username = c, username
+        self.next_started = False
+        # alongside joining, which it mustn't hold up
+        self._asked = asyncio.ensure_future(active_stream(c, username))
+        self._latest = {}
+        self._looking = asyncio.ensure_future(self._keep_looking())
+
+    async def details(self) -> dict:
+        return await self._asked
+
+    async def _look(self) -> dict:
+        """The stream that's on now; kept when it's still the recorded one."""
+        now = await active_stream(self._session, self._username)
+        if now.get("id") is not None and now["id"] == (await self.details()).get("id"):
+            self._latest = now
+        return now
+
+    async def _keep_looking(self):
+        while True:
+            await asyncio.sleep(_LOOK_EVERY)
+            await self._look()
+
+    def over(self):
+        """Nothing is recorded any more."""
+        self._looking.cancel()
+
+    async def same(self) -> bool:
+        """False once another stream is on. Without an answer it's taken for the same."""
+        before = (await self.details()).get("id")
+        now = (await self._look()).get("id")
+        self.next_started = None not in (before, now) and before != now
+        return not self.next_started
+
+    async def save(self, account_id, files: list, stopped: bool):
+        """Save the stream's details in the creator's database, as a post's are. Never
+        raises: the recording is what matters.
+
+        Read while it's on, and once more now: OnlyFans has nothing more to say about a
+        stream that's over (streams/{id} answers 404). Its length is the recording's."""
+        ended = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        try:
+            details = await self.details()
+            if not details.get("id"):
+                log.debug(f"{self._username}: no stream details to save")
+                return
+            now = {} if self.next_started else await self._look()
+            now = now if now.get("id") == details["id"] else {}
+            details = {**details, **self._latest}
+            # recording can stop before the stream does: then when it ends isn't known
+            still_on = (stopped and not self.next_started) or stream_is_active(now)
+            finished = details.get("finishedAt") or (None if still_on else ended)
+            # a thread: the backup of an existing database is a plain file copy
+            await asyncio.to_thread(
+                lambda: asyncio.run(
+                    _save_details(details, finished, _length(files), int(account_id), self._username)
+                )
+            )
+        except Exception as e:
+            log.warning(f"{self._username}: couldn't save the livestream's details in the database: {e}")
+            log.debug("", exc_info=True)
+
+
+def _length(files) -> int | None:
+    """How long the recording is, in seconds; None when its files don't say."""
+    import av
+
+    total = 0
+    for path in files:
+        try:
+            with av.open(str(path)) as video:
+                total += (video.duration or 0) / av.time_base
+        except (OSError, av.FFmpegError) as e:
+            log.debug(f"couldn't read the length of {path.name}: {e}")
+    return round(total) or None
+
+
+async def _save_details(details: dict, finished, duration, model_id: int, username: str):
+    import ofscraper.classes.of.posts as posts_
+    import ofscraper.db.operations as operations
+    import ofscraper.db.operations_.livestreams as livestreams
+
+    # the text is cleaned as a post's is; rawDescription is the one without HTML
+    text = details.get("rawDescription") or details.get("description") or ""
+    post = posts_.Post({"id": details["id"], "rawText": text, "text": text}, model_id, username, "streams")
+    await operations.table_init_create(model_id=model_id, username=username)
+    price = details.get("price") or 0
+    await livestreams.save_livestream(
+        details["id"], post.db_text, price, not price or details.get("isOpened") is not False,
+        details.get("startedAt"), finished, duration=duration, views_count=details.get("viewsCount"),
+        model_id=model_id, username=username,
+    )
+
+
+async def _list_members(names, *, require_all=False) -> list:
+    from ofscraper.data.api.subscriptions.lists import members_for_names
+
+    return await members_for_names(names, require_all=require_all)
 
 
 async def _fetch_models(c, cache: dict, names=None) -> list:
@@ -187,8 +296,12 @@ async def _resolve_target_creators(usernames, excluded, all_users: bool, has_fil
         _, unresolved = username_match.select_models(models or [], names)
     if "blacklist_ids" not in cache:
         black = getattr(settings.get_settings(), "blacklist", None)
-        cache["blacklist_ids"] = {u.get("id") for u in await _list_members(black)}
-    models = [m for m in models or () if m.id not in cache["blacklist_ids"]]
+        # as the scraper does: a missing exclusion list is an error, and IDs
+        # compare as text
+        cache["blacklist_ids"] = {
+            str(u.get("id")) for u in await _list_members(black, require_all=True)
+        }
+    models = [m for m in models or () if str(m.id) not in cache["blacklist_ids"]]
     if has_filters and models:
         mm = getattr(manager.Manager, "model_manager", None)
         if mm is None:
@@ -578,6 +691,17 @@ def recording_path(
     )
 
 
+def pushed(watcher):
+    """What a push does: the watcher checks who is live now."""
+
+    def check(said: dict):
+        # the names of what it holds, not what it says: that names a creator
+        log.debug(f"OnlyFans sent a push notification ({', '.join(sorted(map(str, said))) or 'unreadable'}); checking who is live")
+        watcher.request_poll()
+
+    return check
+
+
 def _session_proxy(c) -> str | None:
     return getattr(c, "proxy", None)
 
@@ -624,7 +748,32 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                     **kwargs,
                 )
 
-            async def record_stream(stream: dict, stop_event: asyncio.Event, auth: dict):
+            async def record_streams(stream: dict, stop_event: asyncio.Event, auth: dict, saving: list) -> list:
+                """Record what's on, and the streams the creator starts right after it, each in its own file."""
+                saved = []
+                while True:
+                    recorded = _Recorded(checks, stream["username"])
+                    try:
+                        files = await record_stream(stream, stop_event, auth, recorded.same)
+                        if files:
+                            saved += files
+                            # alongside: the next stream may be on already
+                            saving.append(asyncio.ensure_future(
+                                recorded.save(stream["accountId"], files, stop_event.is_set())))
+                    except Exception as e:
+                        if not saved:
+                            raise
+                        # the next check tries again, and says why when it still can't
+                        log.debug(f"{stream['username']}: couldn't record the next livestream: {e}")
+                        return saved
+                    finally:
+                        recorded.over()
+                        await recorded.details()
+                    if not recorded.next_started or stop_event.is_set():
+                        return saved
+                    log.info(f"{stream['username']}: a new livestream started, recording it to its own file")
+
+            async def record_stream(stream: dict, stop_event: asyncio.Event, auth: dict, same_stream):
                 username = stream["username"]
                 out = recording_path(save_location, username, model_id=stream["accountId"])
                 emit(stream, "joining", part_path=out, part_num=1, reason="Joining the stream...")
@@ -638,6 +787,7 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                     user_agent=auth.get("user_agent"),
                     proxy=_session_proxy(c),
                     account_id=str(stream["accountId"]),
+                    same_stream=same_stream,
                 )
 
             async def to_mp4(stream: dict, saved: list) -> list:
@@ -655,8 +805,12 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
 
                 username = stream["username"]
                 auth = auth_file.read_auth()
+                saving = []
                 try:
-                    saved = await record_stream(stream, stop_event, auth)
+                    try:
+                        saved = await record_streams(stream, stop_event, auth, saving)
+                    finally:
+                        await asyncio.gather(*saving)
                     shared.warn_streak(streaks, f"join {stream['accountId']}")
                     if saved:
                         saved = await to_mp4(stream, saved)
@@ -673,10 +827,12 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                         ),
                     )
                 except live_agora.NotJoined as e:
+                    price = await _price_to_join(checks, username)
+                    why = f"this stream costs ${price} to join" if price else str(e)
                     # once per creator: --live-watch tries again at every check
                     shared.warn_streak(streaks, f"join {stream['accountId']}",
-                                       f"{username}: couldn't join the livestream: {e}")
-                    emit(stream, "failed", reason=f"Couldn't join: {e}")
+                                       f"{username}: couldn't join the livestream: {why}")
+                    emit(stream, "failed", reason=f"Couldn't join: {why}")
                 except Exception as e:
                     log.warning(f"{username}: livestream recording failed: {e}")
                     log.debug("", exc_info=True)
@@ -706,6 +862,14 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
             watcher_token = _WATCHER.set(watcher)
             starts = live_start.StreamStarts(watcher, lambda uid: still_live(checks, uid))
             tasks = []
+            watched = {}
+
+            def noted(state=None, site=None, targets=None, **_):
+                # the creators each check is about, for the muted-notifications note
+                if state == "targets" and site == "onlyfans" and targets is not None:
+                    watched.clear()
+                    watched.update({t["accountId"]: t["username"] for t in targets if t.get("accountId") is not None})
+
             if watch:
                 import ofscraper.utils.auth.file as auth_file
 
@@ -718,10 +882,18 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                     site_socket.listen(c, handlers, auth_file.read_auth().get("user_agent"), _session_proxy(c))
                 ))
                 events.subscribe("live_poll", starts.on_poll)
+                events.subscribe("live_poll", noted)
+                tasks.append(asyncio.create_task(
+                    live_push.listen(c, common_paths.get_profile_path() / PUSH_FILE, pushed(watcher))
+                ))
+                tasks.append(asyncio.create_task(
+                    live_push.watch_muted(c, lambda: dict(watched), bool(watcher.include_following))
+                ))
             try:
                 await watcher.run(stop)
             finally:
                 events.unsubscribe("live_poll", starts.on_poll)
+                events.unsubscribe("live_poll", noted)
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)

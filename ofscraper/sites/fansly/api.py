@@ -19,6 +19,7 @@ ACCOUNT_IDS_BATCH = 5
 ACCOUNT_MEDIA_BATCH = 100
 FOLLOWING_LIMIT = 50
 GROUPS_LIMIT = 20
+LIST_ITEMS_LIMIT = 50  # members per page, as the site asks
 MESSAGES_LIMIT = 25
 # safety stop for cursor paging that never runs dry
 MAX_PAGES = 10000
@@ -118,6 +119,30 @@ async def following_ids(c, my_account_id, limit=None):
     return out
 
 
+async def lists(c):
+    """The account's own lists (``id``, ``label``, ``itemCount``). An empty ``itemId`` asks for all of
+    them; with an account id it gives only the lists that account is on."""
+    return await get_json(c, "lists/account?itemId=") or []
+
+
+async def list_member_ids(c, list_id):
+    """Account ids on one list, paged as the site pages them: ``before`` the last id seen."""
+    out = []
+    before = ""
+    for _ in range(MAX_PAGES):
+        page = await get_json(
+            c, f"lists/itemsnew?listId={list_id}&limit={LIST_ITEMS_LIMIT}" + (f"&before={before}" if before else "")
+        )
+        ids = [str(x["id"]) for x in page or () if x.get("id")]
+        # a page with nothing new means the server ignored ``before``
+        new = [i for i in ids if i not in out]
+        out.extend(new)
+        if not new or len(ids) < LIST_ITEMS_LIMIT:
+            break
+        before = ids[-1]
+    return out
+
+
 def next_address(c):
     """Send the next API calls to the API host's next address."""
     address.try_next_address(c, constants.api_url(""))
@@ -155,6 +180,18 @@ async def missing_media(c, response, report=None):
 # ------------------------------------------------------------------ posts
 
 
+def _older_cursor(page, after, seen):
+    """Return the next cursor or None when the page reaches the requested date."""
+    oldest = normalize.to_seconds(page[-1].get("createdAt"))
+    if after is not None and oldest is not None and oldest < after:
+        return None
+    cursor = str(page[-1]["id"])
+    if cursor in seen:
+        raise RuntimeError("Fansly repeated a page cursor before the scan finished")
+    seen.add(cursor)
+    return cursor
+
+
 async def timeline(c, account_id, wall_id="", after=None):
     """All timeline post dicts, newest first."""
     return [
@@ -176,6 +213,7 @@ async def timeline_pages(c, account_id, wall_id="", after=None, before=None, rep
     what couldn't be used is counted into it.
     """
     cursor = "0" if before is None else cursor_before(before)
+    seen = {cursor}
     for _ in range(MAX_PAGES):
         response = await get_json(
             c,
@@ -185,16 +223,14 @@ async def timeline_pages(c, account_id, wall_id="", after=None, before=None, rep
         page = response.get("posts") or []
         if not page:
             return
+        # yielded first: a page that repeats a cursor can still hold new items
         yield normalize.posts(
             response, await missing_media(c, response, report), report=report
         )
-        last = str(page[-1]["id"])
-        if last == cursor:
+        cursor = _older_cursor(page, after, seen)
+        if cursor is None:
             return
-        cursor = last
-        oldest = normalize.to_seconds(page[-1].get("createdAt"))
-        if after is not None and oldest is not None and oldest < after:
-            return
+    raise RuntimeError("Fansly reached the page limit before the scan finished")
 
 
 async def timeline_stats(c, account_id):
@@ -211,8 +247,17 @@ async def walls(c, account_id):
     return list(account.get("walls") or []), account.get("hasMainWall")
 
 
-async def posts_by_id(c, post_ids):
+async def posts_by_id(c, post_ids, *, model_id=None):
     response = await get_json(c, f"post?ids={_ids(post_ids)}") or {}
+    if model_id is not None:
+        owned = []
+        for post in response.get("posts") or []:
+            author = str(post.get("accountId") or "") or None
+            if author is None:
+                log.warning(f"Skipping post {post.get('id')} because its creator is unknown")
+            elif author == str(model_id):
+                owned.append(post)
+        response = {**response, "posts": owned}
     return normalize.posts(response, await missing_media(c, response))
 
 
@@ -278,6 +323,7 @@ async def messages_pages(c, group_id, after=None, before=None):
     than ``after`` (epoch seconds).
     """
     cursor = None if before is None else cursor_before(before)
+    seen = {cursor}
     for _ in range(MAX_PAGES):
         path = f"message?groupId={group_id}&limit={MESSAGES_LIMIT}"
         if cursor:
@@ -286,14 +332,12 @@ async def messages_pages(c, group_id, after=None, before=None):
         page = response.get("messages") or []
         if not page:
             return
+        # yielded first: a page that repeats a cursor can still hold new items
         yield normalize.messages(response, await missing_media(c, response))
-        last = str(page[-1]["id"])
-        if last == cursor:
+        cursor = _older_cursor(page, after, seen)
+        if cursor is None:
             return
-        cursor = last
-        oldest = normalize.to_seconds(page[-1].get("createdAt"))
-        if after is not None and oldest is not None and oldest < after:
-            return
+    raise RuntimeError("Fansly reached the page limit before the scan finished")
 
 
 # ------------------------------------------------------------------ purchases

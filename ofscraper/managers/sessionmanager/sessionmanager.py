@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 import weakref
 from contextlib import contextmanager
 from typing import Any, AsyncGenerator, Dict, Generator, Optional, Union
@@ -37,7 +38,6 @@ from ofscraper.managers.sessionmanager.cert import (
     create_custom_ssl_context,
     load_certifi_if_no_ca_certs,
 )
-from ofscraper.utils.auth.utils.warning.print import print_auth_warning
 from ofscraper.utils.logs.utils.sensitive import hide_link, hide_links
 
 # Constants for request actions
@@ -92,6 +92,16 @@ class _Response(refusing.Response):
             await super().start(connection)
         _answered.add(protocol)
         return self
+
+
+def _failure(error) -> str:
+    """Why a request failed, short enough for its log line."""
+    try:
+        text = " ".join(hide_links(error).split())[:200]
+    except AttributeError:
+        # aiohttp's error reads its request, which can be missing
+        text = ""
+    return f"{type(error).__name__}: {text}" if text else type(error).__name__
 
 
 def _run_login_guard(request):
@@ -174,6 +184,26 @@ def _request_ssl(url, new_context):
     return True if _reuses_connections(url) else new_context()
 
 
+def _origin(url):
+    link = urlsplit(str(url))
+    return link.scheme, link.hostname
+
+
+def _system_proxy(url) -> Optional[str]:
+    """The proxy the environment, Windows or macOS sets for this link, which
+    httpx uses by itself. aiohttp's trust_env would do the same, but it also
+    sends the logins in a .netrc file."""
+    link = urlsplit(str(url))
+    if urllib.request.proxy_bypass(link.hostname or ""):
+        return None
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(link.scheme) or proxies.get("all")
+    if proxy and "://" not in proxy:
+        proxy = f"http://{proxy}"
+    # not a SOCKS one, which aiohttp can't use
+    return proxy if proxy and proxy.lower().startswith(("http://", "https://")) else None
+
+
 class BareSession:
     @staticmethod
     @contextmanager
@@ -206,9 +236,8 @@ class SessionSleep:
         self._last_date = arrow.now()
         self._last_error = arrow.get(0)
         self._last_raise = arrow.now()
-        self._last_request_time = arrow.get(
-            0
-        )  # <-- NEW: Tracks when the API was last hit
+        # When the API was last called
+        self._last_request_time = arrow.get(0)
         # One asyncio.Lock per event loop: ofscraper runs async code in several
         # loops, and a single asyncio.Lock binds to the first loop that waits on it
         self._alocks = {}
@@ -468,6 +497,7 @@ class sessionManager:
             else of_env.getattr("KEEP_ALIVE_EXP")
         )
         self._proxy = proxy if proxy is not None else of_env.getattr("PROXY")
+        self._system_proxies = {}
         # refusing.times_left() when hosts were last looked up from nothing
         self._addresses_left = refusing.times_left()
         self._sem = sem or asyncio.BoundedSemaphore(
@@ -553,7 +583,12 @@ class sessionManager:
         if (arrow.now() - self._last_auth_warn_date).total_seconds() > of_env.getattr(
             "AUTH_WARNING_TIMEOUT"
         ):
-            print_auth_warning(E)
+            status = getattr(E, "status", None) or E.response.status_code
+            # names what to check, never the login itself: this runs unattended
+            self._log.warning(
+                f"{sites.site_name()} refused a request (HTTP {status}). If this"
+                " keeps happening, check the login in auth.json and the dynamic rule"
+            )
             self._last_auth_warn_date = arrow.now()
 
     def _handle_error(self, E: Exception, exceptions: list, sent_at=None):
@@ -675,6 +710,16 @@ class sessionManager:
             await self._session.__aexit__(exc_type, exc_val, exc_tb)
             await self._resolver.close()
 
+    async def _proxy_for(self, url):
+        """OFSC_PROXY, else the system's proxy for the link's host, looked up
+        once per session: on a thread, as it can wait on the network."""
+        if self._proxy:
+            return self._proxy
+        origin = _origin(url)
+        if origin not in self._system_proxies:
+            self._system_proxies[origin] = await asyncio.to_thread(_system_proxy, url)
+        return self._system_proxies[origin]
+
     def _offer_to_leave_address(self, E, r):
         """Give the error for a refused signed link on OnlyFans' file host
         the way to stop using the address that refused it:
@@ -687,6 +732,7 @@ class sessionManager:
         if (
             getattr(r, "status_code", None) != 403
             or self._proxy
+            or self._system_proxies.get(_origin(r.url))
             or sites.is_fansly()
             or not is_signed_cdn_url(r.url)
         ):
@@ -958,7 +1004,7 @@ class sessionManager:
             reraise=True,
             before_sleep=lambda retry_state: (
                 self._log.debug(
-                    f"Request failed for {hide_link(url)}. Retrying in {retry_state.next_action.sleep:.2f}s (Attempt {retry_state.attempt_number + 1})"
+                    f"Request failed for {hide_link(url)} ({_failure(retry_state.outcome.exception())}). Retrying in {retry_state.next_action.sleep:.2f}s (Attempt {retry_state.attempt_number + 1})"
                 )
             ),
         ):
@@ -985,6 +1031,7 @@ class sessionManager:
                             host_allowlist.drop_login_on_redirect(url, login),
                         )
 
+                    proxy = await self._proxy_for(url)
                     r = await self._aio_funct(
                         method,
                         url,
@@ -998,7 +1045,7 @@ class sessionManager:
                         headers=headers,
                         cookies=cookies,
                         allow_redirects=redirects,
-                        proxy=self._proxy,
+                        proxy=proxy,
                         params=params,
                         json=json,
                         data=data,
@@ -1051,7 +1098,7 @@ class sessionManager:
 
     @property
     def proxy(self) -> Optional[str]:
-        """The proxy this session's requests go through, if any."""
+        """OFSC_PROXY, for connections made outside this session (livestreams)."""
         return self._proxy
 
     def _httpx_funct(self, method, follow_redirects=httpx.USE_CLIENT_DEFAULT, **kwargs):

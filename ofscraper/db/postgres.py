@@ -160,6 +160,20 @@ CREATE TABLE IF NOT EXISTS labels (
     model_id BIGINT NOT NULL,
     UNIQUE (post_id, label_id, model_id)
 )""",
+    "livestreams": """
+CREATE TABLE IF NOT EXISTS livestreams (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    stream_id BIGINT NOT NULL,
+    text TEXT,
+    price NUMERIC,
+    paid BOOLEAN,
+    created_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ,
+    duration BIGINT,
+    views_count BIGINT,
+    model_id BIGINT NOT NULL,
+    UNIQUE (stream_id, model_id)
+)""",
     "profiles": """
 CREATE TABLE IF NOT EXISTS profiles (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -181,14 +195,6 @@ CREATE TABLE IF NOT EXISTS schema_flags (
     flag_value TEXT
 )""",
 }
-TABLE_COLUMNS = {
-    table: tuple(
-        line.split()[0]
-        for line in create.splitlines()[2:]
-        if line.startswith("    ") and not line.strip().startswith("UNIQUE")
-    )
-    for table, create in TABLES.items()
-}
 _COLUMN_LINES = {
     table: [
         line.split()
@@ -196,6 +202,10 @@ _COLUMN_LINES = {
         if line.startswith("    ") and not line.strip().startswith("UNIQUE")
     ]
     for table, create in TABLES.items()
+}
+TABLE_COLUMNS = {
+    table: tuple(words[0] for words in lines)
+    for table, lines in _COLUMN_LINES.items()
 }
 # each column's type, and the columns that can't be empty: what the import
 # of SQLite files converts and checks by
@@ -222,7 +232,9 @@ UNIQUE_KEYS = {
 }
 # The unique keys start with the row's own id; nearly every read asks for one
 # creator's rows
-CREATOR_INDEXES = ("medias", "posts", "messages", "stories", "others", "products", "labels")
+CREATOR_INDEXES = (
+    "medias", "posts", "messages", "stories", "others", "products", "labels", "livestreams",
+)
 # The columns added since the first version that could use PostgreSQL, each
 # with the upgrade step that adds it to a SQLite file: (step, table, columns).
 # A database made before a step gets its columns at the next start (see

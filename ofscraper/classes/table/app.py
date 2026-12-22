@@ -1,6 +1,9 @@
 import logging
 import queue
 import re
+import threading
+from concurrent.futures import CancelledError
+from contextlib import suppress
 
 from rich.text import Text
 from textual import events
@@ -16,7 +19,7 @@ import ofscraper.utils.settings as settings
 from ofscraper.classes.table.compose import composer
 from ofscraper.classes.table.const import AMOUNT_PER_PAGE
 from ofscraper.classes.table.controllers import filters, info
-from ofscraper.classes.table.controllers.cart import CartController
+from ofscraper.classes.table.controllers.cart import CartController, post_key
 from ofscraper.classes.table.controllers.columns import ColumnPrefs
 from ofscraper.classes.table.controllers.pagination import Pager
 from ofscraper.classes.table.controllers.sorting import (
@@ -29,7 +32,7 @@ from ofscraper.classes.table.sections.table import get_post_styled, get_styled
 from ofscraper.classes.table.utils.lock import mutex
 from ofscraper.classes.table.utils.names import (
     PINNED_COLUMNS,
-    POST_EXTRA_COLUMNS,
+    POST_AUDIO_COLUMNS,
     get_input_names,
 )
 from ofscraper.commands.scraper.actions.download import stop
@@ -90,6 +93,8 @@ class InputApp(App):
         self._filtered_rows = []
         self.post_data = []
         self._filtered_post_rows = []
+        self._post_refresh_pending = False
+        self._post_metrics_changed = False
         self._prev_tab = "table"
 
         self.cart = CartController(lambda: self.table_data, lambda: self.post_data)
@@ -108,6 +113,9 @@ class InputApp(App):
         self.media_sort = SortState()
         self.post_sort = SortState("number")
         self.run()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.screen.set_class(event.size.width < 112 or event.size.height < 34, "-compact")
 
     def compose(self):
         # composer() is a generator, so errors come while it's iterated, not
@@ -215,10 +223,6 @@ class InputApp(App):
                 self._prev_tab = btn_id
             if btn_id == "cart":
                 self.update_cart_table()
-            elif btn_id == "post_tab":
-                self.sync_post_cart_states()
-                self.set_post_page()
-                self.update_post_search_info()
             elif btn_id == "columns_tab":
                 self._sync_column_selectors()
             self.query_one(ContentSwitcher).current = self.TAB_PAGE_MAP[btn_id]
@@ -226,7 +230,7 @@ class InputApp(App):
         elif btn_id in ["open_columns_main", "open_columns_post"]:
             self.action_open_columns_tab()
         elif btn_id == "apply_columns":
-            self._apply_columns_from_ui(return_to_prev=True, save=False)
+            self._apply_columns_from_ui(return_to_prev=True)
         elif btn_id == "save_default_columns":
             self._save_columns_as_default()
         elif btn_id == "toggle_post_audio_cols":
@@ -255,14 +259,17 @@ class InputApp(App):
         elif btn_id in ["filter", "filter2"]:
             sidebar = self.query_one("#options_sidebar")
             sidebar.toggle_hidden()
+            # a filter that failed stays in view to be fixed
+            if not self.filter_table() and sidebar.has_class("-hidden"):
+                sidebar.toggle_hidden()
             self.focus_table_if_hidden_in(sidebar)
-            self.filter_table()
             self.update_toggle_labels()
         elif btn_id in ["post_filter", "post_filter2"]:
             sidebar = self.query_one("#post_options_sidebar")
             sidebar.toggle_hidden()
+            if not self.filter_post_table() and sidebar.has_class("-hidden"):
+                sidebar.toggle_hidden()
             self.focus_table_if_hidden_in(sidebar)
-            self.filter_post_table()
             self.update_toggle_labels()
 
         # Pagination Logic
@@ -361,11 +368,10 @@ class InputApp(App):
         self.set_post_page()
         self.update_cart_table()
 
-    def _apply_columns_from_ui(self, return_to_prev: bool = False, save: bool = False) -> None:
+    def _apply_columns_from_ui(self, return_to_prev: bool = False) -> None:
         self.column_prefs.apply(
             self.query_one("#media_columns_list", SelectionList).selected,
             self.query_one("#post_columns_list", SelectionList).selected,
-            save=save,
         )
         self._rebuild_all_tables_for_columns()
         if return_to_prev:
@@ -374,30 +380,34 @@ class InputApp(App):
             self.set_active_tab(target)
 
     def _save_columns_as_default(self) -> None:
-        self._apply_columns_from_ui(return_to_prev=False, save=True)
-        self.notify("Column visibility saved as default")
+        self._apply_columns_from_ui()
+        if self.column_prefs.save():
+            self.notify("Column visibility saved as default")
+        else:
+            self.notify("Columns applied for this session. Could not save defaults.", severity="warning")
 
     def _toggle_post_audio_columns(self) -> None:
         p_sel = self.query_one("#post_columns_list", SelectionList)
         current = set(p_sel.selected)
-        if POST_EXTRA_COLUMNS <= current:
-            for col in POST_EXTRA_COLUMNS:
+        if POST_AUDIO_COLUMNS <= current:
+            for col in POST_AUDIO_COLUMNS:
                 p_sel.deselect(col)
         else:
-            for col in POST_EXTRA_COLUMNS:
+            for col in POST_AUDIO_COLUMNS:
                 p_sel.select(col)
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _select_all_columns_ui(self) -> None:
         self.query_one("#media_columns_list", SelectionList).select_all()
         self.query_one("#post_columns_list", SelectionList).select_all()
-        self._apply_columns_from_ui(return_to_prev=False)
 
     def _reset_columns_ui(self) -> None:
-        self.column_prefs.reset()
+        saved = self.column_prefs.reset()
         self._sync_column_selectors()
         self._rebuild_all_tables_for_columns()
-        self.notify("Column visibility reset to defaults")
+        if saved:
+            self.notify("Column visibility reset to defaults")
+        else:
+            self.notify("Columns reset for this session. Could not clear saved defaults.", severity="warning")
 
     def action_open_columns_tab(self) -> None:
         if self.is_sidebar_open:
@@ -412,11 +422,17 @@ class InputApp(App):
             self.set_active_tab("columns_tab")
 
     def action_toggle_extra_columns(self) -> None:
-        if self.is_sidebar_open:
+        # Reloading the selectors here would discard pending column edits.
+        if self._active_page() in {None, "columns_page"}:
             return
-        self.column_prefs.toggle_extra()
+        saved = self.column_prefs.toggle_extra()
         self._sync_column_selectors()
         self._rebuild_all_tables_for_columns()
+        if not saved:
+            self.notify(
+                "Columns changed for this session. Could not save them as default.",
+                severity="warning",
+            )
 
     # --- Sidebars Actions ---
     def action_toggle_options_sidebar(self) -> None:
@@ -484,7 +500,10 @@ class InputApp(App):
             pass
 
     def set_active_tab(self, active_btn_id: str):
-        """Highlights the active tab button using Textual's native variants."""
+        """Refresh the active tab and highlight its button."""
+        if active_btn_id == "post_tab":
+            # Also covers returning from Columns after a download completed.
+            self._refresh_post_results()
         for btn_id in ["table", "post_tab", "cart", "console", "columns_tab"]:
             try:
                 btn = self.query_one(f"#{btn_id}", Button)
@@ -767,30 +786,73 @@ class InputApp(App):
 
         for ele in cart:
             row_queue.put(ele)
+        if cart and self.is_running:
+            self._lock_cart_options()
         log.info(f"Number of Downloads sent to queue {len(cart)}")
 
-    def update_cell_state(self, row_key, new_state, style="white"):
-        """Allows background threads to safely update the table state and UI"""
-        downloaded = self.cart.set_state(row_key, new_state)
+    def _lock_cart_options(self):
+        from ofscraper.commands.check import downloads_pending
 
+        options = self.query(
+            "#cart_text_toggle, #cart_text_only_toggle, #download_size_min, #download_size_max"
+        )
+        if self.query_one("#cart_text_toggle").disabled:
+            return
+        options.set(disabled=True)
+        self.notify("Text and size options are locked until downloads finish.")
+
+        def unlock_when_idle():
+            if not downloads_pending():
+                options.set(disabled=False)
+                timer.stop()
+
+        timer = self.set_interval(0.25, unlock_when_idle)
+
+    def update_cell_state(self, row_key, new_state, style=None):
+        """Allows background threads to safely update the table state and UI"""
+        if threading.get_ident() != self._thread_id:
+            # Commit the result on the UI thread before the worker continues.
+            # The redraw can wait, but retries must see the finished row now.
+            if not self.is_running:
+                self.cart.set_state(row_key, new_state)
+                return
+            try:
+                self.call_from_thread(self._commit_result, row_key, new_state, style)
+            except (RuntimeError, CancelledError):
+                # The loop stopped after the running check.
+                self.cart.set_state(row_key, new_state)
+            return
+        self.cart.set_state(row_key, new_state)
+        self._draw_result(str(row_key), new_state, style)
+
+    def _commit_result(self, row_key, new_state, style):
+        # On the UI thread, where call_later is safe
+        self.cart.set_state(row_key, new_state)
+        # The result is already recorded if shutdown wins this race.
+        with suppress(RuntimeError):
+            self.call_later(self._draw_result, str(row_key), new_state, style)
+
+    def _draw_result(self, row_key, new_state, style):
         try:
-            self.table.update_cell_at_key(
-                str(row_key), "download_cart", Text(new_state, style=style)
-            )
-            # Redraw Downloaded too, styled as get_styled does, so it doesn't
-            # wait for the next page redraw (#358)
-            if downloaded is not None:
-                self.table.update_cell_at_key(
-                    str(row_key),
-                    "downloaded",
-                    Text(str(downloaded), style="bold plum1"),
-                )
+            # A retry or page change may have happened before this redraw.
+            for row in self._current_page_rows("main"):
+                if str(row["index"]) == row_key:
+                    cart, downloaded = get_styled(row, ("download_cart", "downloaded"))
+                    if style is not None and cart.plain == new_state:
+                        cart.style = style
+                    self.table.update_cell_at_key(row_key, "download_cart", cart)
+                    # the column can be hidden
+                    if "downloaded" in self.table.ordered_columns_keys:
+                        self.table.update_cell_at_key(row_key, "downloaded", downloaded)
+                    break
         except Exception:
             pass
 
         try:
             self.update_cart_info()
             self.update_search_info()
+            if self.query_one(ContentSwitcher).current == "post_table_page":
+                self._queue_post_refresh(new_state)
         except Exception:
             # the table can close while downloads sent from it finish (#425)
             pass
@@ -802,10 +864,16 @@ class InputApp(App):
         sort_media_rows(self.table_data, self.media_sort.key, self.media_sort.reverse)
 
     def init_sort(self):
-        self.media_sort = SortState(
-            settings.get_settings().db_sort or "number",
-            settings.get_settings().desc or False,
+        from ofscraper.classes.table.utils.names import get_col_names
+
+        options = settings.get_settings()
+        # the first that names a column: the main menu's --media-sort ("date")
+        # and --db-sort values aren't table columns
+        columns = set(get_col_names(show_extra=True))
+        key = next(
+            (k for k in (options.mediasort, options.db_sort) if k in columns), "number"
         )
+        self.media_sort = SortState(key, bool(options.media_desc))
         self._sort_media()
 
     def reset_sort(self):
@@ -817,12 +885,17 @@ class InputApp(App):
             self.media_sort.toggle(label)
             self._sort_media()
 
-    def set_filtered_rows(self):
-        self._filter_runner()
+    def set_filtered_rows(self) -> bool:
+        return self._filter_runner()
 
-    def _filter_runner(self):
-        with mutex:
-            self._filtered_rows = filters.filter_media_rows(self.table_data, self.query_one)
+    def _filter_runner(self) -> bool:
+        try:
+            with mutex:
+                self._filtered_rows = filters.filter_media_rows(self.table_data, self.query_one)
+        except filters.InvalidFilter as exc:
+            self.notify(f"{exc} Keeping previous results.", severity="warning")
+            return False
+        return True
 
     def update_input(self, col_name, value):
         try:
@@ -852,35 +925,45 @@ class InputApp(App):
     def reset_table(self):
         self.reset_all_inputs()
         self.reset_sort()
+        self._insert_visible_table()
+        self.init_cart_table()
+        self.update_cart_table()
         self.set_filtered_rows()
         self.pagers["main"].page = 1
         self.set_page()
         self.update_search_info()
 
     def update_table_sort(self, key):
-        self.set_sort(key)
         active_tab = self.query_one(ContentSwitcher).current
+        if active_tab == "media_table_page" and not self.set_filtered_rows():
+            return
+        self.set_sort(key)
         if active_tab == "media_table_page":
+            with mutex:
+                self._filtered_rows = filters.in_table_order(
+                    self.table_data, self._filtered_rows
+                )
             self._insert_visible_table(self.query_one("#media_table"))
-            self.set_filtered_rows()
             self.set_page()
         elif active_tab == "cart_page":
             self._insert_visible_table(self.query_one("#cart_data_table"))
             self.update_cart_table()
 
-    def filter_table(self):
-        self.set_filtered_rows()
+    def filter_table(self) -> bool:
+        if not self.set_filtered_rows():
+            return False
         self.pagers["main"].page = 1
         self.set_page()
         self.update_search_info()
+        return True
 
     def set_page(self):
         with mutex:
             self._render_table_page("main", self.table, self._filtered_rows, get_styled)
 
     def init_table(self):
-        self._insert_visible_table()
         self.init_sort()
+        self._insert_visible_table()
         self.set_filtered_rows()
         self.init_download_filter()
         self.set_page()
@@ -990,20 +1073,97 @@ class InputApp(App):
             key = ptable.coordinate_to_cell_key(ptable.cursor_coordinate).row_key.value
         except Exception:
             return
+        # an invalid filter keeps the post table, and the boxes as they were
+        post_id = self.query_one("#post_id_input", Input)
+        username = self.query_one("#username")
+        previous = post_id.value, username.value
         prow = next((r for r in self.post_data if str(r["index"]) == str(key)), None)
         if not prow:
             return
+        self.query_one("#username").select_exact(post_key(prow)[1])
         self.query_one("#post_id").update_table_val(str(prow["post_id"]))
-        self.filter_table()
+        if not self.filter_table():
+            post_id.value, username.value = previous
+            return
         self.query_one(ContentSwitcher).current = "media_table_page"
         self.set_active_tab("table")
 
     def init_post_table(self) -> None:
         self._insert_post_visible_table()
-        self.sync_post_cart_states()
-        self._sort_posts()
-        self._post_filter_runner()
+        self._refresh_post_results()
+
+    def _queue_post_refresh(self, state: str) -> None:
+        # Several media can finish in the same UI turn, including copies
+        # shared by multiple posts. Sync and redraw their posts together.
+        if state == "[downloaded]":
+            self._post_metrics_changed = True
+        if not self._post_refresh_pending:
+            self._post_refresh_pending = self.call_later(self._flush_post_updates)
+
+    def _flush_post_updates(self) -> None:
+        self._post_refresh_pending = False
+        metrics_changed = self._post_metrics_changed
+        self._post_metrics_changed = False
+        if not self.is_running:
+            return
+        switcher = self.query_one_optional(ContentSwitcher)
+        if switcher is None or switcher.current != "post_table_page":
+            return
+        if metrics_changed:
+            self._refresh_post_results()
+            return
+
+        # Skipped, failed and stopped transfers only affect the cart column.
+        with mutex:
+            self.sync_post_cart_states()
+        table = self.post_table
+        for row in self._current_page_rows("post"):
+            key = str(row["index"])
+            if key not in table.rows:
+                continue
+            if table.get_cell(key, "download_cart").plain != row["download_cart"]:
+                (cell,) = get_post_styled(row, ("download_cart",))
+                table.update_cell_at_key(key, "download_cart", cell)
+
+    def _refresh_post_results(self) -> None:
+        table = self.post_table
+        cursor, offset = table.cursor_coordinate, table.scroll_offset
+        try:
+            selected = table.coordinate_to_cell_key(cursor).row_key.value if table.row_count else None
+        except Exception:
+            selected = None
+        editing = self.query_one("#post_options_sidebar").has_class("-show")
+        with mutex:
+            self.sync_post_cart_states()
+            self._sort_posts()
+            # The last applied results, in the new order: kept while the
+            # sidebar holds a draft or an applied filter no longer parses
+            self._filtered_post_rows = filters.in_table_order(
+                self.post_data, self._filtered_post_rows
+            )
+        if not editing:
+            # Quietly: a background refresh can run many times, and the
+            # filter's own Apply already said what was wrong
+            self._post_filter_runner(notify=False)
+        pager = self.pagers["post"]
+        prev_page = pager.page
+        row_index = None
+        if selected is not None and self._filtered_post_rows:
+            # Follow the same post through sorting and filtering. If it left
+            # the results, keep its position, clamped to the last result.
+            size = self._per_page("post") or AMOUNT_PER_PAGE
+            previous = (pager.page - 1) * (pager.shown_per_page or size) + cursor.row
+            position = next(
+                (i for i, row in enumerate(self._filtered_post_rows) if str(row["index"]) == selected),
+                min(previous, len(self._filtered_post_rows) - 1),
+            )
+            page, row_index = divmod(position, size)
+            pager.page = page + 1
         self.set_post_page()
+        if row_index is not None and table.row_count:
+            table.move_cursor(row=row_index, column=cursor.column)
+            if row_index == cursor.row and pager.page == prev_page:
+                table.scroll_to(*offset, animate=False)
         self.update_post_search_info()
 
     def _insert_post_visible_table(self) -> None:
@@ -1017,23 +1177,33 @@ class InputApp(App):
         )
 
     def update_post_table_sort(self, key: str) -> None:
+        if not self._post_filter_runner():
+            return
         with mutex:
             self.post_sort.toggle(key)
             self._sort_posts()
+            self._filtered_post_rows = filters.in_table_order(self.post_data, self._filtered_post_rows)
         self._insert_post_visible_table()
-        self._post_filter_runner()
         self.set_post_page()
         self.update_post_search_info()
 
-    def _post_filter_runner(self) -> None:
-        with mutex:
-            self._filtered_post_rows = filters.filter_post_rows(self.post_data, self.query_one)
+    def _post_filter_runner(self, notify=True) -> bool:
+        try:
+            with mutex:
+                self._filtered_post_rows = filters.filter_post_rows(self.post_data, self.query_one)
+        except filters.InvalidFilter as exc:
+            if notify:
+                self.notify(f"{exc} Keeping previous results.", severity="warning")
+            return False
+        return True
 
-    def filter_post_table(self) -> None:
-        self._post_filter_runner()
+    def filter_post_table(self) -> bool:
+        if not self._post_filter_runner():
+            return False
         self.pagers["post"].page = 1
         self.set_post_page()
         self.update_post_search_info()
+        return True
 
     def reset_post_table(self) -> None:
         for wid in filters.POST_FILTER_IDS:
@@ -1041,8 +1211,9 @@ class InputApp(App):
                 self.query_one(f"#{wid}").reset()
             except Exception:
                 pass
-        self.post_sort = SortState("number")
-        self._sort_posts()
+        with mutex:
+            self.post_sort = SortState("number")
+            self._sort_posts()
         self._insert_post_visible_table()
         self._post_filter_runner()
         self.pagers["post"].page = 1
@@ -1081,10 +1252,8 @@ class InputApp(App):
     @property
     def is_sidebar_open(self) -> bool:
         """Checks if any sidebar is currently visible."""
-        try:
-            return len(self.query("Sidebar.-show")) > 0
-        except Exception:
-            return False
+        page = self.query_one(ContentSwitcher).current
+        return bool(page and self.query(f"#{page} Sidebar.-show"))
 
 
 app = InputApp()

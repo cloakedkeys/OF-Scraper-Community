@@ -158,7 +158,7 @@ neg_filter_option = click.option(
 block_ads_option = click.option(
     "-ba",
     "--block-ads",
-    help="Filter posts with regex to block posts with common words for advertisements",
+    help="Skip posts with common advertising words, and free messages that promote another creator or came after your subscription ended",
     default=False,
     is_flag=True,
 )
@@ -353,6 +353,6 @@ max_post_count_option = click.option(
     "--max-post-count",
     "max_count",
     help="Maximum number of media items to process per creator (same setting as --max-media-count).",
-    default=0,
+    default=None,
     type=int,
 )
