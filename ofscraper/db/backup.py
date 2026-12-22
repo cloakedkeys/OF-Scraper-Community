@@ -70,6 +70,19 @@ def _snapshot(database, destination):
         staged.replace(destination)
 
 
+def _periodic_snapshot(database, destination):
+    """A routine copy. One that can't be made doesn't stop the run: the
+    earlier backup stays, and the next run tries again."""
+    try:
+        _snapshot(database, destination)
+    except sqlite3.Error as E:
+        log.warning(
+            f"Couldn't back up {database}, so its earlier backup (if any) is kept: {E}"
+        )
+        return False
+    return True
+
+
 def media_labelled_in_backups(database_path, label):
     """(media_id, model_id) of the rows saved as downloaded with media type
     `label` in the automatic backups (`user_data_copy_N.db`, `old_schema_*`)
@@ -123,7 +136,8 @@ def create_backup(model_id, username, backup=None, db_path=None, **kwargs):
             model_id, username
         )
         database_copy.parent.mkdir(parents=True, exist_ok=True)
-        _snapshot(database_path, database_copy)
+        if not _periodic_snapshot(database_path, database_copy):
+            return None
         cache.set(f"{username}_{model_id}_db_backup", now)
     elif (
         not pathlib.Path(database_path.parent / "backup").exists()
@@ -133,7 +147,8 @@ def create_backup(model_id, username, backup=None, db_path=None, **kwargs):
             model_id, username
         )
         database_copy.parent.mkdir(parents=True, exist_ok=True)
-        _snapshot(database_path, database_copy)
+        if not _periodic_snapshot(database_path, database_copy):
+            return None
         cache.set(f"{username}_{model_id}_db_backup", now)
 
     return database_copy
