@@ -730,14 +730,18 @@ def get_max_post_count(config=None):
         return of_env.getattr("MAX_COUNT_DEFAULT")
 
 
+def hash_is_off(value):
+    """True for the saved "off" hash mode, in any case and spacing."""
+    return isinstance(value, str) and value.strip().lower() == "off"
+
+
 @wrapper.config_reader
 def get_hash(config=None):
-    return _value(
-        config,
-        "HASHED_DEFAULT",
-        "remove_hash_match",
-        "advanced_options.remove_hash_match",
-    )
+    # Keep the saved null distinct from an explicit "off". Only the run
+    # should apply the environment default, never a config rewrite.
+    if config is False:
+        return of_env.getattr("HASHED_DEFAULT")
+    return _first_set(config, "remove_hash_match", "advanced_options.remove_hash_match")
 
 
 @wrapper.config_reader
@@ -811,12 +815,23 @@ TYPE_OPTION_FIELDS = ("save_location", "dir_format", "file_format")
 
 @wrapper.config_reader
 def get_type_options(config=None):
-    """{type: {field: value}} with only the fields an entry takes; an entry
+    """{type: {field: value}}, as _name_options reads them"""
+    return _name_options(config, "type_options")
+
+
+@wrapper.config_reader
+def get_creator_options(config=None):
+    """{creator's username or id: {field: value}}, as _name_options reads them"""
+    return _name_options(config, "creator_options")
+
+
+def _name_options(config, key):
+    """{entry: {field: value}} with only the fields an entry takes; an entry
     that isn't an object is left out. What it reads is recorded, as
     _lookup records, for the notes on what the rewrite of config.json drops."""
     if not config:
         return {}
-    raw = config.get("type_options")
+    raw = config.get(key)
     if not isinstance(raw, dict):
         return {}
     cleaned = {}
@@ -829,7 +844,7 @@ def get_type_options(config=None):
         if _reads is not None:
             # a field it takes is read even when it holds something else,
             # which the rewrite then names as such
-            _reads.add(f"type_options.{name}")
-            _reads.update(f"type_options.{name}.{field}" for field in TYPE_OPTION_FIELDS if field in section)
+            _reads.add(f"{key}.{name}")
+            _reads.update(f"{key}.{name}.{field}" for field in TYPE_OPTION_FIELDS if field in section)
         cleaned[str(name)] = entry
     return cleaned
