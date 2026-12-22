@@ -76,8 +76,8 @@ def dateFilters(filterusername: list) -> list:
     # Define all filters in a data structure for a clean, data-driven approach
     filters_to_apply = [
         # (setting_key, model_attribute, operator, needs_arrow_parsing)
-        ("last_seen_after", "last_seen", operator.ge, True),
-        ("last_seen_before", "last_seen", operator.le, True),
+        ("last_seen_after", "final_last_seen", operator.ge, False),
+        ("last_seen_before", "final_last_seen", operator.le, False),
         ("subscribed_after", "subscribed", operator.ge, True),
         ("subscribed_before", "subscribed", operator.le, True),
         ("expired_after", "expired", operator.ge, True),
