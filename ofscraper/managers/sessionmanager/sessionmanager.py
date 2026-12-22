@@ -94,26 +94,6 @@ class _Response(refusing.Response):
         return self
 
 
-def _origin(url):
-    link = urlsplit(str(url))
-    return link.scheme, link.hostname
-
-
-def _system_proxy(url) -> Optional[str]:
-    """The proxy the environment, Windows or macOS sets for this link, which
-    httpx uses by itself. aiohttp's trust_env would do the same, but it also
-    sends the logins in a .netrc file."""
-    link = urlsplit(str(url))
-    if urllib.request.proxy_bypass(link.hostname or ""):
-        return None
-    proxies = urllib.request.getproxies()
-    proxy = proxies.get(link.scheme) or proxies.get("all")
-    if proxy and "://" not in proxy:
-        proxy = f"http://{proxy}"
-    # not a SOCKS one, which aiohttp can't use
-    return proxy if proxy and proxy.lower().startswith(("http://", "https://")) else None
-
-
 def _run_login_guard(request):
     """httpx request event hook: runs before the first request and each redirect."""
     guard = request.extensions.get(LOGIN_GUARD)
@@ -192,6 +172,26 @@ def _request_ssl(url, new_context):
     connector's own context, built from the same setting when the session
     was created, so the TLS handshake is the same."""
     return True if _reuses_connections(url) else new_context()
+
+
+def _origin(url):
+    link = urlsplit(str(url))
+    return link.scheme, link.hostname
+
+
+def _system_proxy(url) -> Optional[str]:
+    """The proxy the environment, Windows or macOS sets for this link, which
+    httpx uses by itself. aiohttp's trust_env would do the same, but it also
+    sends the logins in a .netrc file."""
+    link = urlsplit(str(url))
+    if urllib.request.proxy_bypass(link.hostname or ""):
+        return None
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(link.scheme) or proxies.get("all")
+    if proxy and "://" not in proxy:
+        proxy = f"http://{proxy}"
+    # not a SOCKS one, which aiohttp can't use
+    return proxy if proxy and proxy.lower().startswith(("http://", "https://")) else None
 
 
 class BareSession:
