@@ -57,26 +57,50 @@ async def get_otherlist():
     return await get_list_users(out)
 
 
+def _list_name(row):
+    return str(row.get("name") or "").strip().lower()
+
+
+async def members_for_names(names, *, require_all=False) -> list:
+    """Members of custom lists or built-in subscription lists, read strictly."""
+    import ofscraper.data.api.subscriptions.subscriptions as subscriptions
+    from ofscraper.managers.model import ModelManager
+
+    names = {str(n).strip().lower() for n in names or () if str(n).strip()}
+    if not names:
+        return []
+    reserved = ModelManager.built_in_lists("RESERVED")
+    active = bool(names & (reserved | ModelManager.built_in_lists("ACTIVE")))
+    expired = bool(names & (reserved | ModelManager.built_in_lists("EXPIRED")))
+    custom = names - ModelManager.built_in_lists("RESERVED", "ACTIVE", "EXPIRED")
+    chosen = []
+    if custom:
+        chosen = [row for row in await get_lists(strict=True) if _list_name(row) in custom]
+        missing = custom - {_list_name(row) for row in chosen}
+        if require_all and missing:
+            raise RuntimeError(f"Could not find these lists: {', '.join(sorted(missing))}")
+    members = await get_list_users(chosen, strict=True) if chosen else []
+    if active or expired:
+        async with manager.Manager.session.aget_subscription_session(
+            sem_count=of_env.getattr("SUBSCRIPTION_SEMS"),
+        ) as c:
+            if active:
+                async for page in subscriptions.scrape_subscriptions_active(c, strict=True):
+                    members.extend(page)
+            if expired:
+                async for page in subscriptions.scrape_subscriptions_disabled(c, strict=True):
+                    members.extend(page)
+    return members
+
+
 @run
 async def get_blacklist():
-    out = []
-    if not settings.get_settings().blacklist:
-        return []
+    names = settings.get_settings().blacklist
+    if not names:
+        return set()
     with progress_utils.setup_live("user_list"):
-        if len(settings.get_settings().blacklist or []) >= 1:
-            out.extend(await get_lists())
-        out = list(
-            filter(
-                lambda x: x.get("name").lower() in settings.get_settings().blacklist
-                or [],
-                out,
-            )
-        )
-        log.debug(
-            f"Black lists found on profile {list(map(lambda x:x.get('name').lower(),out))}"
-        )
-        names = list(await get_list_users(out))
-    return set(list(map(lambda x: x["id"], names)))
+        members = await members_for_names(names, require_all=True)
+    return {member["id"] for member in members}
 
 
 async def get_lists(*, strict=False):
@@ -109,6 +133,25 @@ async def get_lists(*, strict=False):
     trace_log_raw("list raw unduped", output)
     log.debug(f"[bold]lists name count without Dupes[/bold] {len(output)} found")
     return output
+
+
+def _next_offset(page, current, count, *, strict):
+    """Only a final page or a larger offset can finish a request normally."""
+    if not page.get("hasMore"):
+        return None
+    following = page.get("nextOffset")
+    # absent or null: the next page starts after this one
+    if following is None:
+        following = current + count
+    if isinstance(following, str) and following.isdecimal():
+        following = int(following)
+    if type(following) is int and following > current:
+        return following
+    message = f"Incomplete user list. Paging stopped at offset {current}."
+    if strict:
+        raise RuntimeError(message)
+    log.warning(message)
+    return None
 
 
 async def scrape_for_list(c, offset=0, *, strict=False):
@@ -147,11 +190,9 @@ async def scrape_for_list(c, offset=0, *, strict=False):
                 # YIELD BATCH
                 yield out_list
 
-                # PAGINATION LOGIC
-                if not data.get("hasMore") or not out_list:
+                current_offset = _next_offset(data, current_offset, len(out_list), strict=strict)
+                if current_offset is None:
                     break
-
-                current_offset += len(out_list)
 
         except asyncio.TimeoutError:
             if strict:
@@ -231,15 +272,9 @@ async def scrape_list_members(c, item, offset=0, *, strict=False):
                 if users:
                     yield users
 
-                # PAGINATION LOGIC
-                if not data.get("hasMore"):
+                current_offset = _next_offset(data, current_offset, len(users), strict=strict)
+                if current_offset is None:
                     break
-
-                if "nextOffset" in data:
-                    current_offset = data["nextOffset"]
-                else:
-                    # Fallback if nextOffset isn't present but hasMore is true
-                    current_offset += len(users)
 
         except asyncio.TimeoutError:
             if strict:

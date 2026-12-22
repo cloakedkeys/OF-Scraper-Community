@@ -1034,13 +1034,16 @@ async def fetch_credentials(c, user_id) -> Credentials | None:
 
 
 async def capture(c, *, username: str, user_id, out: pathlib.Path, stop: asyncio.Event,
-                  user_agent=None, proxy=None, account_id=None):
+                  user_agent=None, proxy=None, account_id=None, same_stream=None):
     """Record ``username``'s livestream until it ends or ``stop`` is set.
 
     Returns the saved files (more than one when the video had to start a new
     part), or None when the creator wasn't live. Raises ``NotJoined`` when
     nothing could be recorded this way, and ``OSError`` when nothing could be
-    saved. When saving fails later on, the recording stops with what it has."""
+    saved. When saving fails later on, the recording stops with what it has.
+
+    ``same_stream`` is asked before rejoining: the recording ends when it says
+    the creator's stream is another one by now."""
     import aiohttp
 
     def opened(path, part):
@@ -1062,12 +1065,17 @@ async def capture(c, *, username: str, user_id, out: pathlib.Path, stop: asyncio
                     cred = await fetch_credentials(c, user_id)
                     if cred is None:
                         break
+                    if writer.started and same_stream and not await same_stream():
+                        break
                     got = await run_session(http, cred, writer, user_agent, stop, proxy)
                 except NotJoined:
                     if writer.started:
                         break
                     raise
                 except Exception as e:
+                    # a stream that has to be bought first, for one: asking again won't help
+                    if not writer.started and getattr(e, "status", None) == 403:
+                        raise NotJoined("OnlyFans refused (HTTP 403)") from e
                     failures += 1
                     log.debug(f"{username}: livestream connection failed ({failures}/{MAX_FAILURES}): {e}")
                     if failures >= MAX_FAILURES:

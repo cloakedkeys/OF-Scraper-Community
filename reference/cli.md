@@ -37,18 +37,19 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 
 | Command | Summary |
 |---|---|
-| [Main program (no command)](#main-program-no-command) (114 options) | OF-Scraper Options |
+| [Main program (no command)](#main-program-no-command) (116 options) | OF-Scraper Options |
 | [`manual`](#manual) (55 options) | Manually download media by providing a list of URLs or IDs |
 | [`msg_check`](#msg_check) (54 options) | Produces a media table from messages with filterable entries and quick downloads |
 | [`story_check`](#story_check) (52 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
 | [`paid_check`](#paid_check) (54 options) | Produces a media table from purchases with filterable entries and quick downloads |
 | [`post_check`](#post_check) (56 options) | Produces a media table from posts with filterable entries and quick downloads |
-| [`metadata`](#metadata) (87 options) | Modify metadata or db files |
-| [`db`](#db) (61 options) | Print information from the database |
-| [`live_tui`](#live_tui) (55 options) | Interactive TUI dashboard for monitoring and recording livestreams |
+| [`metadata`](#metadata) (88 options) | Modify metadata or db files |
+| [`db`](#db) (62 options) | Print information from the database |
+| [`live_tui`](#live_tui) (57 options) | Interactive TUI dashboard for monitoring and recording livestreams |
 | [`creator_names`](#creator_names-separate-entry-point) (argparse) | List and record the usernames each creator account has had. |
 | [`doctor`](#doctor-separate-entry-point) (argparse) | Check the setup without running a scrape. |
 | [`health`](#health-separate-entry-point) (argparse) | Check whether an unattended daemon is healthy from its status file. |
+| [`import_ofdl`](#import_ofdl-separate-entry-point) (argparse) | Copy OF-DL's download history into the scraper's databases, offline. |
 | [`move_creator_files`](#move_creator_files-separate-entry-point) (argparse) | Move a creator's downloaded files to match new path settings and update recorded paths. |
 | [`postgres_export`](#postgres_export-separate-entry-point) (argparse) | Export creators from PostgreSQL back to per-creator `user_data.db` files. |
 | [`postgres_import`](#postgres_import-separate-entry-point) (argparse) | Import per-creator `user_data.db` files into PostgreSQL. |
@@ -63,7 +64,7 @@ Run `OF-Scraper [OPTIONS] [COMMAND] [COMMAND OPTIONS]`.
 
 ### Main program (no command)
 
-**Options:** 114 · **`--help` summary:** OF-Scraper Options
+**Options:** 116 · **`--help` summary:** OF-Scraper Options
 
 Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Then `Manager.pick()` calls `commands/scraper/scraper.main()`, which cleans temp files and the database and checks the CDM. After that, the run goes one of these ways:
 
@@ -106,7 +107,7 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `metadata`
 
-**Options:** 87 · **`--help` summary:** Uses API to modify db files without the need for downloading
+**Options:** 88 · **`--help` summary:** Uses API to modify db files without the need for downloading
 
 `ofscraper metadata --metadata check|update|complete`, with the usual user and area options (`--scrape-paid` takes a mode too). It uses the API to update the creators' `user_data.db` without downloading. The modes differ as follows:
 
@@ -118,13 +119,13 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `db`
 
-**Options:** 61 · **`--help` summary:** Print information from the database
+**Options:** 62 · **`--help` summary:** Print information from the database
 
 `ofscraper db`, with user selection, area (`-o`) and media filters (type, size, length, downloaded, locked, preview, protected, post and media ids, dates), sorting and a hard limit. `--post-id` and `--media-id` take one id, or several separated by commas or spaces. An id is decimal digits, from any script. A value with no id in it, or with anything else (such as `²` or `-4`), is a usage error. It reads media rows from each selected creator's `user_data.db` and prints them as a table. `-ep`/`--export PATH` also writes a `.csv`. It makes no API calls for the media itself. With several creators, every selected creator's rows go into the one CSV. `--unmark-permanent-skips` narrows the rows to the permanent `skip_download_script` skips and sets them back to not downloaded after printing them.
 
 ### `live_tui`
 
-**Options:** 55 · **`--help` summary:** Open an interactive terminal dashboard (TUI) to monitor and record Fansly or OnlyFans livestreams in real time. Polls continuously by default; pass --once / --live for a single check.
+**Options:** 57 · **`--help` summary:** Open an interactive terminal dashboard (TUI) to monitor and record Fansly or OnlyFans livestreams in real time. Polls continuously by default; pass --once / --live for a single check.
 
 `ofscraper live_tui`, with livestream options (`--once`/`--live`, `--live-interval`, `--live-jitter`, `--live-max`, `--live-chat`, `--refresh-users`) and the usual user selection and filter options. Opens an interactive Textual dashboard to monitor and record Fansly or OnlyFans livestreams in real time. Polls continuously by default; pass `--once` / `--live` for a single check. Cannot be combined with `--no-live` / `--no-rich`.
 
@@ -151,7 +152,7 @@ Run `ofscraper creator_names [--all | --find NAME | --add MODEL_ID NAME [--seen 
 `ofscraper doctor [--config PATH] [--profile NAME] [--site SITE] [--json] [--online]` (or `python -m ofscraper.commands.doctor`). Offline tool using argparse. Checks the setup and prints one line per check: `PASS`, `WARN`, `FAIL` or `SKIP`. Exits 1 when any check fails, else 0. Changes nothing, makes no connection and never asks a question: `config.json` is read as plain JSON (a missing or broken file is a finding, and the rest is checked with the defaults), not through the normal start.
 
 - **Checks:** the running install (version, Python and package folder, or the binary), warning when the `ofscraper` command on `PATH` starts a different install (its Python is read from the script's `#!` line, `/usr/bin/env` ones found on `PATH`, from pip's Windows launcher, or from a uv trampoline's `UV_PYTHON_PATH` resource, a relative one beside the trampoline; a shell wrapper's `exec` is followed to a python or to another command, and a script that can't be followed, such as a version manager's shim, is `SKIP`); the config file (`--config` is found as a run finds it); the profile and its site (`site.json`, or `--site`); that site's auth file (OnlyFans: `auth.json` present with `sess`, `auth_id`, `user_agent` and `x-bc` set as text that isn't only spaces, warning about a value that still has quotes, spaces, `;` or `=` (the last three not counted in `user_agent`) or characters outside printable ASCII after a run's own clean-up, about `sess` set to `deleted`, and about `sess`, `auth_id` or `x-bc` in `config.json`; Fansly: `fansly_auth.json` as `problems()` judges it; a missing file is `WARN`, as a run asks for the login), the other site's being `SKIP`; ffmpeg, found as a download finds it (config, `PATH`, pyffmpeg) and failing below version 6, with its version and where it was found (pyffmpeg isn't imported: a binary it hasn't unpacked yet is reported as such, with no version); ffprobe beside it or in `PATH` (`WARN` if missing); the key files in `manual` key mode, which must exist and load as a Widevine device, with the likely cause when they don't (a folder named instead of a file, a dumped or renamed file beside the missing name in any letter case, a `client-id` that looks like a private key or the reverse, a JSON file, with or without a byte order mark, or key paths put in `auth.json`) (neither set is `WARN`, the fresh-install default: a run skips protected videos until they're set; `cdrm` mode is a `WARN`: its service no longer works, so protected videos fail; it says to switch to `manual`, noting when `client-id` and `private-key` are already set, and the service isn't contacted; with `OFSC_CDRM_URL` set to another server it names that server's host instead, and says it is sent the OnlyFans cookies; `SKIP` for a Fansly profile, whose videos have no DRM); the save folder and the temp folder (when set) exist, with free space (a missing save folder is `WARN`, as a run makes it, but `FAIL` when its drive is missing on Windows, or on Linux and macOS when nothing is there below `/` or a place drives are mounted (`/mnt`, `/media`, `/Volumes`, `/net`, `/run/media/<user>`), as the drive or share likely isn't mounted), and the same for each `live_options` or `type_options` save location, named `save folder (type_options.videos)` and so on; the free-space limit (`system_free_min`) for each of those folders but the livestream ones (recordings don't stop at the limit), warning when `OFSC_DISK_SPACE_CHECK_PATH` is on another disk than the folder (an empty value measures each folder's own disk); `advanced_options.ssl_verify`, read as a run reads it, warning when a value other than `custom`, `default` or the ones that turn checks off (`false`, `0`, `none`, empty) would be used as `custom` without a word, such as a typo of `false`; and the database setting (`OFSC_DATABASE_URL`, shown without the login, failing when its driver isn't installed).
-- **`--online`:** also connects. PostgreSQL is checked first (`POSTGRES.check()`: the server version, or why it can't be used), then the scraper is started as a run starts (settings, config, logs, folders, no scrape), the login is checked with the scraper's own session (`auth_status`: logged in, rejected, or couldn't be checked). For OnlyFans, once logged in, the subscription count is read (one `subscriptions/count/all` request, as a run makes), warning at no active subscriptions or a count that can't be read (a network or server failure in the start's own words), and naming `default_user_list` or `default_black_list` when they leave creators out (with how many lists, not the lists' names, which are often creators' names); and it says which signing-rule source answered and why others didn't. With `STASH_URL` set, Stash is asked for its version. It isn't read-only: the start may rewrite `config.json` and create folders, and the signing rule and Fansly's device id are kept as a run keeps them. The login check is skipped when the config file or the auth file failed offline or the auth file isn't there, since the start would stop to ask about them.
+- **`--online`:** also connects. PostgreSQL is checked first (`POSTGRES.check()`: the server version, or why it can't be used), then the scraper is started as a run starts (settings, config, logs, folders, no scrape), the login is checked with the scraper's own session (`auth_status`: logged in, rejected, or couldn't be checked). For OnlyFans, once logged in, the subscription count is read (one `subscriptions/count/all` request, as a run makes), warning at no active subscriptions or a count that can't be read (a network or server failure in the start's own words), then the first page of the creator list is loaded as a run loads it, failing when it can't be (the count goes through another network library, so it can work when the list fails), and naming `default_user_list` or `default_black_list` when they leave creators out (with how many lists, not the lists' names, which are often creators' names); and it says which signing-rule source answered and why others didn't. With `STASH_URL` set, Stash is asked for its version. It isn't read-only: the start may rewrite `config.json` and create folders, and the signing rule and Fansly's device id are kept as a run keeps them. The login check is skipped when the config file or the auth file failed offline or the auth file isn't there, since the start would stop to ask about them.
 - **Secrets:** auth values, the database password and key contents are never printed; fields are named. The output is meant for public issues: the home folder is shown as `~`, and the login name, where it's a folder name in another path, as `<user>`.
 - **`--json`:** prints `{"ok": ..., "results": [{"status", "check", "detail"}]}`; anything the `--online` start prints goes to stderr.
 
@@ -171,6 +172,24 @@ Run `ofscraper health [STATUS_FILE] [--max-quiet MINUTES]` (or `python -m ofscra
 
 - `STATUS_FILE`: Path to the status JSON file (default: OFSC_STATUS_FILE, or of status.json in the config folder and in the main profile's folder, a running daemon's, then the newer one).
 - `--max-quiet`: Minutes, above 0, before a quiet running daemon or overdue idle daemon counts as unhealthy (default: 60).
+
+### `import_ofdl` (separate entry point)
+
+`ofscraper import_ofdl FOLDER [--apply] [--data-dir DIR] [--id USERNAME ID] [--path-map RECORDED=HERE]` (or `python -m ofscraper.commands.import_ofdl`). Offline tool using argparse (see `IMPORTING_OFDL.md`). Reads every `<username>/Metadata/user_data.db` in OF-DL's folder and adds its rows (`medias`, `posts`, `messages`, `stories`, `others`, `products`, and `profiles` for a new creator) to the scraper's `<data-dir>/<model_id>/user_data.db`, making that file if the creator has none. OF-DL's files are only read. Without `--apply`, prints a JSON report and changes nothing.
+
+- **Creators:** matched by account ID, from OF-DL's `users.db` and the database's own `profiles`, or `--id`. One with no ID, or with two that disagree, is listed under `skipped`.
+- **Downloaded:** a media is marked downloaded only when its file is on disk with the recorded name and size, and the file isn't recorded for another media. Its place is recorded as it is; `rename_to_format` moves the files into the scraper's layout. Media the scraper has already downloaded keep their record.
+- **Existing rows** are kept as they are. `api_type` `Posts` becomes `Timeline`, and dates are read as UTC.
+- **Writing:** each existing database is copied to its `backup` folder, then changed in one transaction; a new one gets its name only when it's complete.
+- **PostgreSQL:** not supported; with `OFSC_DATABASE_URL` set, a warning says the files are changed and not PostgreSQL.
+
+Run `ofscraper import_ofdl FOLDER [OPTIONS]` (or `python -m ofscraper.commands.import_ofdl FOLDER [OPTIONS]`).
+
+- `FOLDER`: OF-DL's folder: the one that holds __user_data__
+- `--apply`: write the rows; without it, only report
+- `--data-dir`: the scraper's folder of user_data.db files (default: the main profile's .data folder)
+- `--id`: the account id of a creator OF-DL recorded none for; repeatable
+- `--path-map`: read a recorded path prefix as another, for files moved since; repeatable
 
 ### `move_creator_files` (separate entry point)
 
@@ -232,7 +251,7 @@ Run `ofscraper recover_collisions (DATABASE | --postgres --creator NAME) [OPTION
 
 ### `rename_to_format` (separate entry point)
 
-`ofscraper rename_to_format (DB [--username NAME] [--config PATH] [--profile NAME] [--path-root DIR] [--sample N] | --undo FILE) [--apply]` (or `python -m ofscraper.commands.rename_to_format`). Offline tool using argparse (see `RENAMING_FILES.md`). Works offline on one creator's `user_data.db`: gives the files its `medias` rows record the names a download would now give them under the current `file_format` and `dir_format` (and `type_options` entries, which the JSON report lists; a row with no media type is left while a media-type entry is set), and sets `directory` and `filename` in those rows to match. Reads the scraper's `config.json` (`--config`, `--profile`, as the scraper's own options) but never writes it, and refuses a missing or broken one. Without `--apply`, prints a JSON report and changes nothing.
+`ofscraper rename_to_format (DB [--username NAME] [--config PATH] [--profile NAME] [--path-root DIR] [--sample N] | --undo FILE) [--apply]` (or `python -m ofscraper.commands.rename_to_format`). Offline tool using argparse (see `RENAMING_FILES.md`). Works offline on one creator's `user_data.db`: gives the files its `medias` rows record the names a download would now give them under the current `file_format` and `dir_format` (and `type_options` and `creator_options` entries, which the JSON report lists; a row with no media type is left while a media-type entry is set), and sets `directory` and `filename` in those rows to match. Reads the scraper's `config.json` (`--config`, `--profile`, as the scraper's own options) but never writes it, and refuses a missing or broken one. Without `--apply`, prints a JSON report and changes nothing.
 
 - **New names:** built by the download's placeholder code (`ofscraper/classes/placeholder.py`) from what the database holds: the media row, its post, message or story row, the `labels` table and the creator's name (`--username`, default the name seen last). A name that needs a value the database doesn't hold is left and listed: a video's `{quality}` (and `{filename}`, which includes it) when the recorded name doesn't show it, `{text}` of a story or of text saved with `sanitize_text` on, `{label}` of a labelled post, `{count}` in a post with several media, the price placeholders, `{my_id}`, `{my_username}`, `{modelObj}` and `{args}`. A set `naming_script` is refused.
 - **Per-file handling:** a file is renamed when its new place is free, never onto an existing file. A file whose new place is taken, recorded by another row, or the new name of another file too is left and listed with its rows unchanged. A file already at its new place with the recorded size only gets its rows changed. Removes old folders left empty, up to the save location.
@@ -426,7 +445,7 @@ Show individual download progress bars
 
 #### `--downloadsem`
 
-**Also:** `-sd`, `--downloadsems`, `--download-sems`, `--download-sem`, `--sems`, `--sem` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
+**Also:** `-sd`, `--downloadsems`, `--download-sems`, `--download-sem`, `--sems`, `--sem` · **Type:** integer range · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
 
 Number of downloads at the same time (overrides performance_options.download_sems).
 
@@ -534,7 +553,7 @@ Filter media based on media id
 
 #### `--max-media-count`
 
-**Also:** `-mxc` · **Type:** integer · **Default:** `0` · **Commands:** main program, `manual`, `metadata`, `db` · **Config fallback:** `download_options.max_post_count`
+**Also:** `-mxc` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `metadata`, `db` · **Config fallback:** `download_options.max_post_count`
 
 Maximum number of media to process
 
@@ -704,7 +723,7 @@ Filter posts based on post id
 
 #### `--max-post-count`
 
-**Also:** `-xc` · **Type:** integer · **Default:** `0` · **Commands:** main program · **Config fallback:** `download_options.max_post_count`
+**Also:** `-xc` · **Type:** integer · **Default:** none · **Commands:** main program · **Config fallback:** `download_options.max_post_count`
 
 Maximum number of media items to process per creator (same setting as --max-media-count).
 
@@ -928,6 +947,16 @@ Fansly only: also save livestream chat to a .jsonl file (read-only; off by defau
 
 **Dest:** `live_chat` · **Defined in:** `ofscraper/utils/args/parse/arguments/automatic.py`
 
+#### `--mark-read`
+
+**Type:** text; repeatable · **Default:** none · **Commands:** main program, `live_tui`
+
+OnlyFans only, with --live-watch: mark these creators' chats as read as their messages arrive, paid messages and tips included. Comma- or space-separated usernames; other chats aren't touched
+
+Runs beside the livestream checks and stops with them. OnlyFans' own socket reports each new message, so chats aren't polled; the named chats are also checked at the start and once an hour. A creator who can't be found is named in the log and skipped. Muted chats stay muted. Has no effect on Fansly.
+
+**Dest:** `mark_read` · **Defined in:** `ofscraper/utils/args/parse/arguments/automatic.py`
+
 #### `--refresh-users`
 
 **Also:** `--live-pull`, `--daemon-pull` · **Type:** flag · **Default:** off · **Commands:** main program, `live_tui`
@@ -1053,6 +1082,16 @@ Flag for enabling/disabling accounts with active or expired subscription [select
 Flag for enabling/disabling accounts with the renew flag on [select one --renew-on or --renew-off]
 
 **Dest:** `renewal`
+
+#### `--restricted`
+
+**Type:** one of `any`, `only`, `skip` · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui`
+
+Filter by whether you've restricted the creator on OnlyFans: any keeps everyone, only keeps restricted creators, skip leaves them out
+
+Without this option, `RESTRICTED_USERS` (`OFSC_RESTRICTED_USERS`) decides, and `any` turns that default off for the run. It also applies to creators named with `-u` and to livestreams. Only OnlyFans reports who is restricted: on Fansly `skip` leaves no one out and `only` keeps no one.
+
+**Dest:** `restricted` · **Defined in:** `ofscraper/utils/args/parse/arguments/user_list.py`
 
 ### Advanced User List Filter Options
 
