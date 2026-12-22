@@ -1,3 +1,5 @@
+import os
+
 # Nested 'action' directory
 from .values.action.download import load_download_config  # From action/download.py
 from .values.action.like import load_like_config  # From action/like.py
@@ -11,7 +13,7 @@ from .values.general import (
 )  # Contains SUPRESS_OUTPUTS, APP_TOKEN,
 from .values.list import load_list_config
 from .values.live import load_live_display_config
-from .values.logger import load_log_config  # Assuming both functions are in logger.py
+from .values.logger import load_log_config
 from .values.main import load_main_config  # Contains all the prompt choice dictionaries
 
 # Nested 'path' directory
@@ -40,12 +42,7 @@ from .values.req.ratelimit import load_ratelimit_config
 from .values.req.req import (
     load_network_config,
 )  # From req/req.py (the "big one" with timeouts, semaphores etc.)
-
-# Placeholder imports for files where specific constants weren't previously specified,
-# but which exist in your tree. You'll need to define these functions in their files.
-from .values.system import (
-    load_system_config,
-)  # Assuming system.py has a load_system_config() function
+from .values.system import load_system_config
 from .values.time import load_expiry_config
 from .values.url.dynamic import load_dynamic_url_config
 
@@ -54,6 +51,16 @@ from .values.url.other_url import load_other_urls_config  # From url/other_url.p
 from .values.url.url import load_api_endpoints_config  # From url/url.py
 
 # hardcoded values
+
+# the defaults CAREFUL changes. Downloads at once are in workers.py: their
+# number is a config.json setting
+CAREFUL_DEFAULTS = {
+    "API_REQ_SEM_MAX": 2,
+    "REASONABLE_MAX_PAGE": 1,
+    "REASONABLE_MAX_PAGE_MESSAGES": 1,
+    "SESSION_MIN_SLEEP": 3.0,
+    "RATE_LIMIT_NUM_TRIES": 3,
+}
 
 # Module-level variables to store the cached configuration
 _cached_settings = None
@@ -118,6 +125,11 @@ def get_all_configs(forced=False):
     all_settings.update(load_other_urls_config())
     all_settings.update(load_api_endpoints_config())
     all_settings.update(load_dynamic_url_config())
+    if all_settings["CAREFUL"]:
+        all_settings.update(
+            (key, value) for key, value in CAREFUL_DEFAULTS.items()
+            if f"OFSC_{key}" not in os.environ
+        )
     # Cache the loaded settings before returning
     _cached_settings = all_settings
     return _cached_settings

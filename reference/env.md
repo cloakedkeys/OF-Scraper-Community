@@ -80,8 +80,15 @@ Defined in `ofscraper/utils/of_env/values/action/download.py`.
 |---|---|
 | <a id="api_force_key"></a>`API_FORCE_KEY` | **Default:** `False`. Adds the `FORCED_NEW` action to OnlyFans API, download and metadata requests. Currently has no effect: request signing ignores that action. |
 | <a id="verify_all_integrity"></a>`OFSC_VERIFY_ALL_INTEGRITY`<br>Key: `VERIFY_ALL_INTEGRITY` | **Default:** `False`. Default for `download_options.verify_all_integrity` (checks non-DRM video/audio downloads and Fansly streams with `ffprobe`). |
+| <a id="integrity_tolerance"></a>`OFSC_INTEGRITY_TOLERANCE`<br>Key: `INTEGRITY_TOLERANCE` | **Default:** `3.0`. How many seconds a downloaded video or audio file's length may differ from the length the site reports before the file counts as incomplete. [Details](#integrity_tolerance-details). |
 | <a id="photo_preview_fallback"></a>`OFSC_PHOTO_PREVIEW_FALLBACK`<br>Key: `PHOTO_PREVIEW_FALLBACK` | **Default:** `True`. Default for `download_options.photo_preview_fallback` (saves OnlyFans' smaller preview of a photo whose full-size file is empty). |
 | <a id="nfo"></a>`OFSC_NFO`<br>Key: `NFO` | **Default:** `False`. Default for `download_options.nfo` (writes an .nfo file next to each downloaded video, for Jellyfin, Kodi and Emby). |
+
+##### `INTEGRITY_TOLERANCE` details
+
+**Environment variable:** `OFSC_INTEGRITY_TOLERANCE` · **Default:** `3.0`
+
+How many seconds a downloaded video or audio file's length may differ from the length the site reports before the file counts as incomplete. Used by every check of the length: DRM downloads always, other files with `download_options.verify_all_integrity`. A negative value counts as 0.
 
 ### Likes
 
@@ -119,6 +126,7 @@ Defined in `ofscraper/utils/of_env/values/general.py`.
 | <a id="file_count_placeholder"></a>`OFSC_FILE_COUNT_PLACEHOLDER`<br>Key: `FILE_COUNT_PLACEHOLDER` | **Default:** `True`. When on, appends `_<count>` to multi-media filenames when `file_format` doesn't include a unique filename or media ID placeholder. |
 | <a id="filter_self_media"></a>`OFSC_FILTER_SELF_MEDIA`<br>Key: `FILTER_SELF_MEDIA` | **Default:** `True`. Whether to skip the account's own media: the media in messages you sent, and your own profile's media when you scrape it. Set it to False to download them. |
 | <a id="allow_dupe_media"></a>`OFSC_ALLOW_DUPE_MEDIA`<br>Key: `ALLOW_DUPE_MEDIA` | **Default:** `False`. The default for --allow-dupes: download media that is in several posts once for each post. The option overrides it for one run. |
+| <a id="restricted_users"></a>`OFSC_RESTRICTED_USERS`<br>Key: `RESTRICTED_USERS` | **Default:** `'any'`. The default for --restricted: `any` keeps creators you've restricted on OnlyFans, `only` keeps no one else, `skip` leaves them out. The option overrides it for one run. Any other value counts as `any`. |
 
 #### Data Processing and File Handling
 
@@ -217,7 +225,7 @@ How often, in days, a Fansly download run scans a creator's timeline and message
 
 | Variable / Key | Description |
 |---|---|
-| <a id="response_type_default"></a>`OFSC_RESPONSE_TYPE_DEFAULT`<br>Key: `RESPONSE_TYPE_DEFAULT` | **Default:** a dict of 9 entries (see the source). Default for the `responsetype` map in `config.json` (accepts a JSON object via `OFSC_RESPONSE_TYPE_DEFAULT`). |
+| <a id="response_type_default"></a>`OFSC_RESPONSE_TYPE_DEFAULT`<br>Key: `RESPONSE_TYPE_DEFAULT` | **Default:** a dict of 9 entries (see the source). Default for the `responsetype` map in `config.json`. `OFSC_RESPONSE_TYPE_DEFAULT` can replace it with a JSON object. |
 | <a id="filter_default"></a>`OFSC_FILTER_DEFAULT`<br>Key: `FILTER_DEFAULT` | **Default:** `['Images', 'Audios', 'Videos']`. Default for `download_options.filter` (media types to download; accepts a comma-separated list via `OFSC_FILTER_DEFAULT`). |
 | <a id="ssl_validation_default"></a>`OFSC_SSL_VALIDATION_DEFAULT`<br>Key: `SSL_VALIDATION_DEFAULT` | **Default:** `'custom'`. The default for `advanced_options.ssl_verify`, used when the config has no usable value. |
 
@@ -354,7 +362,7 @@ Longest wait for the next piece of a response (seconds), for requests that don't
 
 **Environment variable:** `OFSC_PROXY` · **Default:** `None`
 
-Proxy URL for all HTTP sessions (`http://` or `https://` only; SOCKS isn't supported). When unset, most requests use no proxy, but some still follow `HTTP_PROXY`/`HTTPS_PROXY` from the environment. Fansly livestream recording sends it to ffmpeg, which takes only `http://` proxies; with any other value set, Fansly livestreams aren't recorded.
+Proxy URL for all HTTP sessions (`http://` or `https://` only; SOCKS isn't supported). When unset, requests use the system's proxy, if there is one: `HTTP_PROXY`/`HTTPS_PROXY` from the environment, or the one set in Windows or macOS. Hosts in `NO_PROXY` or the system's exceptions are connected to directly, and a SOCKS proxy isn't used. Recording livestreams uses only this setting. Fansly livestream recording sends it to ffmpeg, which takes only `http://` proxies; with any other value set, Fansly livestreams aren't recorded.
 
 #### Chunking
 
@@ -413,6 +421,13 @@ Defined in `ofscraper/utils/of_env/values/req/api.py`.
 | <a id="reasonable_max_page"></a>`OFSC_REASONABLE_MAX_PAGE`<br>Key: `REASONABLE_MAX_PAGE` | **Default:** `50`. Target maximum number of concurrent pagination tasks for non-message areas. |
 | <a id="min_page_post_count"></a>`OFSC_MIN_PAGE_POST_COUNT`<br>Key: `MIN_PAGE_POST_COUNT` | **Default:** `50`. Minimum number of items per pagination task, to avoid spawning many workers for small accounts. |
 | <a id="reasonable_max_page_messages"></a>`OFSC_REASONABLE_MAX_PAGE_MESSAGES`<br>Key: `REASONABLE_MAX_PAGE_MESSAGES` | **Default:** `80`. Target maximum number of concurrent pagination tasks for messages. |
+| <a id="careful"></a>`OFSC_CAREFUL`<br>Key: `CAREFUL` | **Default:** `False`. Slows the scraper's traffic down: fewer requests at once, a longer gap between them, one page at a time, and at most 2 downloads at once. [Details](#careful-details). |
+
+##### `CAREFUL` details
+
+**Environment variable:** `OFSC_CAREFUL` · **Default:** `False`
+
+Slows the scraper's traffic down: fewer requests at once, a longer gap between them, one page at a time, and at most 2 downloads at once. Whether this makes an account verification prompt less likely isn't known. It changes the defaults of `API_REQ_SEM_MAX` (2), `REASONABLE_MAX_PAGE` and `REASONABLE_MAX_PAGE_MESSAGES` (1), `SESSION_MIN_SLEEP` (3) and `RATE_LIMIT_NUM_TRIES` (3); one you set yourself keeps your value. Scans take noticeably longer.
 
 #### API Request Parameters
 
@@ -577,7 +592,7 @@ Whether a feature that needs an optional extra installs it the first time it's u
 
 **Environment variable:** `OFSC_DISK_SPACE_CHECK_PATH` · **Default:** `''`
 
-The path whose disk free space is compared with `download_options.system_free_min` (`ofscraper/utils/system/free.py`). Empty (the default) measures the disk that holds `save_location` (for each download, the disk of the folder it's saved under, which a `type_options` entry can set), at its nearest existing folder if it doesn't exist yet. Set it to check a different disk.
+The path whose disk free space is compared with `download_options.system_free_min` (`ofscraper/utils/system/free.py`). Empty (the default) measures the disk that holds `save_location` (for each download, the disk of the folder it's saved under, which a `type_options` or `creator_options` entry can set), at its nearest existing folder if it doesn't exist yet. Set it to check a different disk.
 
 ### Menu choices
 
