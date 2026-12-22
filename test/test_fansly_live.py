@@ -133,7 +133,7 @@ def fansly_settings(monkeypatch, tmp_path):
 
     monkeypatch.setattr(fansly_auth, "read_auth",
                         lambda path=None: {"authorization_token": TOKEN, "user_agent": UA})
-    monkeypatch.setattr(common_paths, "get_save_location", lambda config=None: str(tmp_path))
+    monkeypatch.setattr(common_paths, "get_save_location", lambda *a, **k: str(tmp_path))
     monkeypatch.setattr(ffmpeg_finder, "get_ffmpeg", lambda: "ffmpeg")
     return apply
 
@@ -1219,6 +1219,34 @@ def test_numeric_username_and_account_id_keep_both_targets(monkeypatch, fansly_s
     assert [[s["accountId"] for s in poll] for poll in polls] == [
         [CREATOR_A[0], CREATOR_B[0]], [CREATOR_A[0], CREATOR_B[0]],
     ]
+
+
+def test_removed_creator_is_not_announced_by_an_obsolete_lookup(monkeypatch, fansly_settings):
+    import ofscraper.utils.events as events
+    from ofscraper.sites.fansly import constants
+
+    fansly_settings(live=True, usernames=(CREATOR_A[1],), username_search="individual")
+    monkeypatch.setattr(events, "_subscribers", {})
+    watchers, polls = [], []
+    events.subscribe("live_watcher", lambda watcher, **kw: watchers.append(watcher))
+    events.subscribe("live_poll", lambda **kw: polls.append(kw))
+
+    def channel(url):
+        watchers[0].remove_username(CREATOR_A[1], account_id=CREATOR_A[0])
+        return channel_response(CREATOR_A[0], "")
+
+    client = FakeClient({
+        constants.api_url(f"account?usernames={CREATOR_A[1]}"): {
+            "success": True, "response": [{"id": CREATOR_A[0], "username": CREATOR_A[1]}],
+        },
+        live_api.channel_url(CREATOR_A[0]): channel,
+    })
+    install_session(monkeypatch, client)
+    asyncio.run(asyncio.wait_for(live.run(watch=False), timeout=5))
+
+    assert len(client.calls) == 2
+    assert [p["targets"] for p in polls if p["state"] == "targets"] == [[]]
+    assert [p["online"] for p in polls if p["state"] == "ok"] == [[]]
 
 
 def test_fansly_list_search_ignores_unfollowed_usernames(monkeypatch, fansly_settings):
@@ -2338,6 +2366,56 @@ def _lookup_lifecycle_run(monkeypatch, fansly_settings, polls, on_poll=None):
     finally:
         of_events.unsubscribe("live_poll", on_live_poll)
     return lookups, events
+
+
+@pytest.mark.parametrize("search_mode", ["individual", None])
+def test_refresh_while_removed_resolves_readded_creator_again(
+    monkeypatch, fansly_settings, search_mode
+):
+    from ofscraper.sites.fansly import api, scrape
+    import ofscraper.utils.me as me_util
+
+    name = CREATOR_A[1]
+    fansly_settings(
+        live_watch=True, usernames=(name,), username_search=search_mode, refresh_users=True
+    )
+    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: online_response()}))
+    refresh = iter([False, False, True, False])
+    monkeypatch.setattr(live, "refresh_due", lambda state: next(refresh))
+    monkeypatch.setattr(me_util, "get_id", lambda: "999")
+    lookups, following, polls = [], [], []
+
+    async def get_models(names, c=None):
+        lookups.append(list(names))
+        account = CREATOR_A[0] if len(lookups) == 1 else CREATOR_B[0]
+        return [{"id": account, "username": name}]
+
+    async def following_ids(c, account):
+        following.append(account)
+        return []
+
+    async def channel(c, account):
+        return {"live": True, "id": account, "stream": {"id": account}}
+
+    async def poll(watcher, stop=None):
+        polls.append(await watcher.fetch_online())
+        polls.append(await watcher.fetch_online())
+        watcher.remove_username(name)
+        polls.append(await watcher.fetch_online())
+        watcher.add_usernames([name])
+        polls.append(await watcher.fetch_online())
+
+    monkeypatch.setattr(scrape, "get_models", get_models)
+    monkeypatch.setattr(api, "following_ids", following_ids)
+    monkeypatch.setattr(live_api, "get_channel", channel)
+    monkeypatch.setattr(live.LiveWatcher, "run", poll)
+    asyncio.run(live.run(watch=True))
+
+    assert lookups == [[name], [name]]
+    assert len(following) == (0 if search_mode == "individual" else 2)
+    assert [[s["accountId"] for s in batch] for batch in polls] == [
+        [CREATOR_A[0]], [CREATOR_A[0]], [], [CREATOR_B[0]]
+    ]
 
 
 def test_a_missing_name_is_looked_up_once_a_poll_and_stays_backed_off(monkeypatch, fansly_settings):

@@ -31,7 +31,7 @@ def temp_cleanup():
         if not root or not str(root).strip():
             return
         try:
-            root = pathlib.Path(root)
+            root = pathlib.Path(common_paths.expand_config_path(root))
             # Windows can collapse "missing/.." before strict resolution.
             if ".." in root.parts:
                 return
