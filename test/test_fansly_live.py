@@ -1224,6 +1224,34 @@ def test_numeric_username_and_account_id_keep_both_targets(monkeypatch, fansly_s
     ]
 
 
+def test_removed_creator_is_not_announced_by_an_obsolete_lookup(monkeypatch, fansly_settings):
+    import ofscraper.utils.events as events
+    from ofscraper.sites.fansly import constants
+
+    fansly_settings(live=True, usernames=(CREATOR_A[1],), username_search="individual")
+    monkeypatch.setattr(events, "_subscribers", {})
+    watchers, polls = [], []
+    events.subscribe("live_watcher", lambda watcher, **kw: watchers.append(watcher))
+    events.subscribe("live_poll", lambda **kw: polls.append(kw))
+
+    def channel(url):
+        watchers[0].remove_username(CREATOR_A[1], account_id=CREATOR_A[0])
+        return channel_response(CREATOR_A[0], "")
+
+    client = FakeClient({
+        constants.api_url(f"account?usernames={CREATOR_A[1]}"): {
+            "success": True, "response": [{"id": CREATOR_A[0], "username": CREATOR_A[1]}],
+        },
+        live_api.channel_url(CREATOR_A[0]): channel,
+    })
+    install_session(monkeypatch, client)
+    asyncio.run(asyncio.wait_for(live.run(watch=False), timeout=5))
+
+    assert len(client.calls) == 2
+    assert [p["targets"] for p in polls if p["state"] == "targets"] == [[]]
+    assert [p["online"] for p in polls if p["state"] == "ok"] == [[]]
+
+
 def test_fansly_list_search_ignores_unfollowed_usernames(monkeypatch, fansly_settings):
     from ofscraper.sites.fansly import api as fansly_api
 
@@ -1449,16 +1477,32 @@ def test_fansly_a_creator_the_filter_lookup_missed_is_checked_again(monkeypatch,
     assert recorded == ["creator_a"]
 
 
-def test_fansly_lists_choose_nobody_and_say_so(monkeypatch, fansly_settings, caplog):
+@pytest.mark.parametrize(
+    "userlist, blacklist, members, expected",
+    [
+        (["vip"], [], {"L1": [CREATOR_B[0]]}, ["creator_b"]),  # a user list narrows who's recorded
+        (["main"], ["blocked"], {"L2": [CREATOR_A[0]]}, ["creator_b"]),  # a black list leaves its members out
+        (["main"], [], {}, ["creator_a", "creator_b"]),  # the built-in list is everyone followed
+    ],
+)
+def test_fansly_lists_choose_who_is_recorded(monkeypatch, fansly_settings, userlist, blacklist, members, expected):
     from ofscraper.sites.fansly import api as fansly_api
 
-    fansly_settings(live=True, usernames=None, userlist=["vip"], blacklist=["blocked"])
+    fansly_settings(live=True, usernames=None, userlist=userlist, blacklist=blacklist)
 
     async def no_lookup(c, usernames):
         pytest.fail("a list option made Fansly look creators up as a filter")
 
+    async def lists(c):
+        return [{"id": "L1", "label": "VIP"}, {"id": "L2", "label": "Blocked"}]
+
+    async def list_member_ids(c, list_id):
+        return members.get(list_id, [])
+
     monkeypatch.setattr(fansly_api, "accounts_by_username", no_lookup)
-    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: lambda url: online_response(CREATOR_A)}))
+    monkeypatch.setattr(fansly_api, "lists", lists)
+    monkeypatch.setattr(fansly_api, "list_member_ids", list_member_ids)
+    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: lambda url: online_response(CREATOR_A, CREATOR_B)}))
     recorded = []
 
     class FakeRecorder:
@@ -1469,10 +1513,87 @@ def test_fansly_lists_choose_nobody_and_say_so(monkeypatch, fansly_settings, cap
             recorded.append(self.stream["username"])
 
     monkeypatch.setattr(live, "LiveRecorder", FakeRecorder)
+    asyncio.run(asyncio.wait_for(live.run(watch=False, stop=asyncio.Event()), timeout=5))
+    assert sorted(recorded) == expected
+
+
+def _record_names(monkeypatch):
+    recorded = []
+
+    class FakeRecorder:
+        def __init__(self, stream, *args, **kwargs):
+            self.stream = stream
+
+        async def run(self, stop_event):
+            recorded.append(self.stream["username"])
+
+    monkeypatch.setattr(live, "LiveRecorder", FakeRecorder)
+    return recorded
+
+
+@pytest.mark.parametrize("search", ["individual", "list", None])
+def test_a_named_creator_on_a_fansly_black_list_is_left_out(monkeypatch, fansly_settings, search):
+    from ofscraper.sites.fansly import api as fansly_api
+    from ofscraper.sites.fansly import constants
+
+    fansly_settings(live=True, usernames=("creator_a",), blacklist=["blocked"], username_search=search)
+
+    async def lists(c):
+        return [{"id": "L2", "label": "Blocked"}]
+
+    async def list_member_ids(c, list_id):
+        return [CREATOR_A[0]]
+
+    monkeypatch.setattr(fansly_api, "lists", lists)
+    monkeypatch.setattr(fansly_api, "list_member_ids", list_member_ids)
+    install_session(monkeypatch, FakeClient({
+        constants.api_url("account?usernames=creator_a"): {
+            "success": True, "response": [{"id": CREATOR_A[0], "username": CREATOR_A[1]}],
+        },
+        live_api.channel_url(CREATOR_A[0]): channel_response(CREATOR_A[0], "https://live.example.invalid/a.m3u8"),
+        live_api.ONLINE_URL: lambda url: online_response(CREATOR_A),
+    }))
+    recorded = _record_names(monkeypatch)
+    asyncio.run(asyncio.wait_for(live.run(watch=False, stop=asyncio.Event()), timeout=5))
+    assert recorded == []
+
+
+def test_nobody_is_recorded_until_the_fansly_lists_can_be_read(monkeypatch, fansly_settings, caplog):
+    from ofscraper.sites.fansly import api as fansly_api
+
+    fansly_settings(live_watch=True, usernames=None, userlist=["main"], blacklist=["blocked"])
+    tries = 0
+    stop = asyncio.Event()
+
+    async def lists(c):
+        nonlocal tries
+        tries += 1
+        if tries < 3:
+            raise RuntimeError("HTTP 503")
+        return [{"id": "L2", "label": "Blocked"}]
+
+    async def list_member_ids(c, list_id):
+        return [CREATOR_A[0]]
+
+    polls = 0
+
+    def online(url):
+        nonlocal polls
+        polls += 1
+        if polls >= 3:
+            stop.set()
+        return online_response(CREATOR_A, CREATOR_B)
+
+    monkeypatch.setattr(fansly_api, "lists", lists)
+    monkeypatch.setattr(fansly_api, "list_member_ids", list_member_ids)
+    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: online}))
+    recorded = _record_names(monkeypatch)
+    monkeypatch.setattr(live, "LiveWatcher", fast_watcher(live.LiveWatcher))
     with caplog.at_level("WARNING", logger="shared"):
-        asyncio.run(asyncio.wait_for(live.run(watch=False, stop=asyncio.Event()), timeout=5))
-    assert recorded == ["creator_a"]
-    assert caplog.text.count("don't apply to Fansly livestreams") == 1
+        asyncio.run(asyncio.wait_for(live.run(watch=True, stop=stop), timeout=5))
+    assert set(recorded) == {"creator_b"}
+    assert tries == 3  # read once they could be, then kept
+    assert caplog.text.count("HTTP 503") == 1
 
 
 def test_a_failed_fallback_lookup_keeps_the_followed_live_creators(monkeypatch, fansly_settings, caplog):
@@ -2341,6 +2462,56 @@ def _lookup_lifecycle_run(monkeypatch, fansly_settings, polls, on_poll=None):
     finally:
         of_events.unsubscribe("live_poll", on_live_poll)
     return lookups, events
+
+
+@pytest.mark.parametrize("search_mode", ["individual", None])
+def test_refresh_while_removed_resolves_readded_creator_again(
+    monkeypatch, fansly_settings, search_mode
+):
+    from ofscraper.sites.fansly import api, scrape
+    import ofscraper.utils.me as me_util
+
+    name = CREATOR_A[1]
+    fansly_settings(
+        live_watch=True, usernames=(name,), username_search=search_mode, refresh_users=True
+    )
+    install_session(monkeypatch, FakeClient({live_api.ONLINE_URL: online_response()}))
+    refresh = iter([False, False, True, False])
+    monkeypatch.setattr(live, "refresh_due", lambda state: next(refresh))
+    monkeypatch.setattr(me_util, "get_id", lambda: "999")
+    lookups, following, polls = [], [], []
+
+    async def get_models(names, c=None):
+        lookups.append(list(names))
+        account = CREATOR_A[0] if len(lookups) == 1 else CREATOR_B[0]
+        return [{"id": account, "username": name}]
+
+    async def following_ids(c, account):
+        following.append(account)
+        return []
+
+    async def channel(c, account):
+        return {"live": True, "id": account, "stream": {"id": account}}
+
+    async def poll(watcher, stop=None):
+        polls.append(await watcher.fetch_online())
+        polls.append(await watcher.fetch_online())
+        watcher.remove_username(name)
+        polls.append(await watcher.fetch_online())
+        watcher.add_usernames([name])
+        polls.append(await watcher.fetch_online())
+
+    monkeypatch.setattr(scrape, "get_models", get_models)
+    monkeypatch.setattr(api, "following_ids", following_ids)
+    monkeypatch.setattr(live_api, "get_channel", channel)
+    monkeypatch.setattr(live.LiveWatcher, "run", poll)
+    asyncio.run(live.run(watch=True))
+
+    assert lookups == [[name], [name]]
+    assert len(following) == (0 if search_mode == "individual" else 2)
+    assert [[s["accountId"] for s in batch] for batch in polls] == [
+        [CREATOR_A[0]], [CREATOR_A[0]], [], [CREATOR_B[0]]
+    ]
 
 
 def test_a_missing_name_is_looked_up_once_a_poll_and_stays_backed_off(monkeypatch, fansly_settings):

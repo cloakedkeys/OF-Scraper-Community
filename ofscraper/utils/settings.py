@@ -21,7 +21,7 @@ import arrow
 import ofscraper.utils.ads as ads
 import ofscraper.utils.args.accessors.read as read_args
 import ofscraper.utils.args.mutators.write as write_args
-import ofscraper.utils.config.data as config_data  # <-- IMPORTING THE REAL DATA.PY
+import ofscraper.utils.config.data as config_data
 import ofscraper.utils.config.naming_check as naming_check
 import ofscraper.utils.const as const
 import ofscraper.utils.of_env.of_env as of_env
@@ -31,6 +31,7 @@ from ofscraper.utils.args.mutators.user import (
 from ofscraper.utils.args.mutators.user import (
     resetUserSelect as resetUserSelectArg,
 )
+from ofscraper.utils.config.utils.wrapper import config_snapshot
 from ofscraper.utils.of_env.load import load_env_files
 
 # Global lock and settings cache
@@ -78,22 +79,12 @@ def get_settings():
 
 
 def setup_settings():
-    # 1. PRE-SCAN: Get the list of .env files from config before doing anything else
-    # We call the raw config reader directly so we don't trigger a full merge yet
-    # --env-files replaces the config's list
-    env_files = chosen_env_files(get_args())
-
-    # 2. LOAD: Initialize the environment so of_env.getattr works correctly
-    load_env_files(env_files)
-    of_env.get_all_configs(forced=True)
-
-    # 3. MERGE: Now that defaults are loaded, merge everything into the final object
-    merged = merged_settings()
-
-    # Cache it globally
     global settings
-    settings = merged
-    return merged
+    # Command-line files replace the configured list. Load them before the merge.
+    load_env_files(chosen_env_files(get_args()))
+    of_env.get_all_configs(forced=True)
+    settings = merged_settings()
+    return settings
 
 
 def allow_dupes():
@@ -146,6 +137,7 @@ def _warn_rejected_dynamic_rule(args, used):
         )
 
 
+@config_snapshot()
 def merged_settings():
     args = read_args.retriveArgs()
     merged = deepcopy(args)
@@ -180,7 +172,8 @@ def merged_settings():
     # --- Ad Blocking & Filters ---
     # a copy: appending to the args list grew it on every settings rebuild
     neg = list(args.neg_filter or [])
-    if args.block_ads or config_data.get_block_ads():
+    merged.block_ads = bool(args.block_ads or config_data.get_block_ads())
+    if merged.block_ads:
         neg.append(ads.get_ad_key_words())
     merged.neg_filter = neg
 
@@ -221,17 +214,19 @@ def merged_settings():
     )
     merged.download_sems = args.download_sem or config_data.get_download_semaphores()
     merged.system_free_min = args.system_free_min or config_data.get_system_freesize()
-    merged.max_post_count = args.max_count or config_data.get_max_post_count()
+    merged.max_post_count = (
+        args.max_count if args.max_count is not None else config_data.get_max_post_count()
+    )
     merged.mediatypes = args.mediatypes or config_data.get_filter()
     merged.verify_all_integrity = config_data.get_verify_all_integrity()
     merged.photo_preview_fallback = str(
         config_data.get_photo_preview_fallback()
     ).strip().lower() in ("true", "1")
 
-    dl_limit = args.download_limit or (
-        config_data.get_download_limit()
-        if hasattr(config_data, "get_download_limit")
-        else 0
+    dl_limit = (
+        args.download_limit
+        if args.download_limit is not None
+        else config_data.get_download_limit()
     )
     merged.download_limit = max(dl_limit, 1024) if dl_limit else dl_limit
 
@@ -245,7 +240,10 @@ def merged_settings():
     # --- Credentials & Scripts ---
     merged.private_key = args.private_key or config_data.get_private_key()
     merged.client_id = args.client_id or config_data.get_client_id()
-    merged.hash = config_data.get_hash()
+    hash_mode = config_data.get_hash()
+    if hash_mode is None:
+        hash_mode = of_env.getattr("HASHED_DEFAULT")
+    merged.hash = None if config_data.hash_is_off(hash_mode) else hash_mode
     merged.post_script = args.post_script or config_data.get_post_script()
     merged.alert_script = getattr(args, "alert_script", None) or config_data.get_alert_script()
     merged.after_action_script = (
@@ -287,6 +285,13 @@ def merged_settings():
         else allow_dupe_downloads
     )
     merged.skip_purchased_dupes = bool(getattr(args, "skip_purchased_dupes", False))
+
+    # --- Restricted creators: --restricted, else RESTRICTED_USERS ---
+    # as the other yes/no filters: True keeps only them, False leaves them out
+    restricted = getattr(args, "restricted", None) or of_env.getattr("RESTRICTED_USERS")
+    merged.restricted = {"only": True, "skip": False}.get(
+        str(restricted).strip().lower()
+    )
 
     # --- CLI Overrides ---
     merged.text = args.text or args.text_only
