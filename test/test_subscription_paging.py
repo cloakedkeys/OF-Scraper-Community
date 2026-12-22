@@ -4,6 +4,7 @@ from math import ceil
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
+import aiohttp
 import pytest
 
 import ofscraper.data.api.subscriptions.subscriptions as subscriptions
@@ -359,7 +360,7 @@ class FailingServer(SubscriptionServer):
             async with super().requests_async(url=url) as r:
                 yield r
         elif self.status is None:
-            raise asyncio.TimeoutError
+            raise aiohttp.ServerTimeoutError
         else:
             yield SimpleNamespace(status=self.status)
 
@@ -377,12 +378,21 @@ def read_all(monkeypatch, server, account):
 
 
 @pytest.mark.parametrize("account", ["active", "expired"])
-@pytest.mark.parametrize("status,reason", [(401, "HTTP 401"), (None, "TimeoutError")])
+@pytest.mark.parametrize("status,reason", [(401, "HTTP 401"), (None, "timed out")])
 def test_a_list_that_failed_to_load_isnt_shown_as_empty(monkeypatch, caplog, account, status, reason):
     assert read_all(monkeypatch, FailingServer(0, status), account) == []
     (warning,) = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert f"{account} subscriptions couldn't be loaded" in warning
     assert reason in warning
+
+
+def test_the_warning_says_what_to_check(monkeypatch, caplog):
+    read_all(monkeypatch, FailingServer(0, 401), "active")
+    assert "auth.json" in caplog.text
+    caplog.clear()
+    # no answer at all: the login isn't the problem
+    read_all(monkeypatch, FailingServer(0, None), "active")
+    assert "Check your connection or VPN" in caplog.text and "auth.json" not in caplog.text
 
 
 def test_a_list_cut_short_keeps_what_it_has_and_says_so(monkeypatch, caplog):
