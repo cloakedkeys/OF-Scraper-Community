@@ -336,10 +336,24 @@ def manual_keys(home, client, key):
     return result(doctor.run(), "key files")
 
 
-def test_key_files_say_a_tilde_isnt_expanded(home, tmp_path):
-    status, detail = manual_keys(home, "~/keys/client_id.bin", tmp_path / "private_key.pem")
+def test_key_files_expand_tilde_and_placeholders(home):
+    # Missing ~/... expands ~ instead of rejecting it as unexpanded.
+    status, detail = manual_keys(home, "~/keys/client_id.bin", "~/keys/private_key.pem")
     assert status == "FAIL" and "file not found" in detail
-    assert "client-id starts with ~, which isn't expanded: use the full path" in detail
+    assert "starts with ~" not in detail
+
+    # {configpath}/{profile} and {home_directory} resolve to the actual files.
+    profile_dir = config_dir(home) / "main_profile"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    (profile_dir / "client_id.bin").write_bytes(b"not a client id")
+    (profile_dir / "private_key.pem").write_bytes(b"not a key")
+    status, detail = manual_keys(
+        home,
+        "{configpath}/{profile}/client_id.bin",
+        "{home_directory}/.config/ofscraper/main_profile/private_key.pem",
+    )
+    # Files are found (past the missing-file check) and fail only on Widevine parsing.
+    assert status == "FAIL" and detail.startswith("the key files can't be loaded")
 
 
 def test_key_files_name_a_dumped_file_beside_the_missing_one(home, tmp_path):
@@ -1200,3 +1214,37 @@ def test_ssl_verify_a_run_would_use_as_custom_warns(home, value):
     assert status == "WARN"
     assert repr(value) in detail and "used as custom" in detail
     assert "Advanced Options" in detail
+
+
+def test_bundled_ffprobe_with_external_ffmpeg(home, tmp_path, monkeypatch):
+    # pyffmpeg unpacks outside the PyInstaller bundle. Neither that folder
+    # nor PATH necessarily contains ffprobe on Windows.
+    encoder = tmp_path / "external" / "ffmpeg.exe"
+    encoder.parent.mkdir()
+    encoder.touch()
+    probe = tmp_path / "bundle" / "ffprobe.exe"
+    probe.parent.mkdir()
+    probe.touch()
+    monkeypatch.setattr(sys, "_MEIPASS", str(probe.parent), raising=False)
+    monkeypatch.setattr(ffmpeg, "_ffmpeg_path", str(encoder))
+    monkeypatch.setattr(ffmpeg, "_ffprobe_path", None)
+    monkeypatch.setattr(ffmpeg, "_ffprobe_checked", False)
+    monkeypatch.setattr(ffmpeg, "find_ffmpeg", lambda configured: (str(encoder), "config", "8"))
+    which = ffmpeg.shutil.which
+    monkeypatch.setattr(ffmpeg.shutil, "which", lambda p: None if p == "ffprobe" else which(p))
+
+    assert ffmpeg.get_ffprobe() == str(probe)
+    assert result(doctor.run(), "ffprobe") == ("PASS", doctor.redact(str(probe)))
+
+
+def test_ffprobe_prefers_installed_tools_over_bundle(tmp_path, monkeypatch):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "ffprobe.exe").touch()
+    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
+    monkeypatch.setattr(ffmpeg.shutil, "which", lambda name: "system-ffprobe")
+    encoder = str(tmp_path / "ffmpeg.exe")
+    assert ffmpeg.find_ffprobe(encoder) == "system-ffprobe"
+    beside = tmp_path / "ffprobe.exe"
+    beside.touch()
+    assert ffmpeg.find_ffprobe(encoder) == str(beside)
