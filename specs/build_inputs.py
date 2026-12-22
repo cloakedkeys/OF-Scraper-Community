@@ -1,5 +1,6 @@
 """Shared inputs for PyInstaller's single-file and directory builds."""
 
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -27,12 +28,18 @@ def ffmpeg_binaries():
     return [(binary, ".")]
 
 
+def staged_ffprobe():
+    """The verified, standalone ffprobe the Windows release job stages."""
+    binary = os.environ.get("BUNDLE_FFPROBE")
+    return [(binary, ".")] if binary else []
+
+
 def analyze(analysis):
     return analysis(
         [str(PROJECT_ROOT / "ofscraper" / "__main__.py")],
         pathex=[str(PROJECT_ROOT)],
         binaries=ffmpeg_binaries(),
-        datas=[],
+        datas=staged_ffprobe(),
         hiddenimports=["diskcache"],
         hookspath=[],
         hooksconfig={},
