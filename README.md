@@ -268,9 +268,11 @@ Newer versions save the second one as `name_<media_id>` instead. To recover file
 - **Organize downloads in Stash:** copy each download's creator, date, caption and source into [Stash](https://stashapp.cc). See [Stash](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/STASH.md).
 - **Keep the database in PostgreSQL:** as an option, one PostgreSQL database can replace the per-creator SQLite files. See [PostgreSQL](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/POSTGRESQL.md).
 - **Record OnlyFans livestreams:** `--live` records the selected creators who are live now, and `--live-watch` keeps checking and records them as they go live. On OnlyFans it also listens for the site's own "stream started" event, so a recording can start sooner than the next check. OnlyFans streams are joined directly and saved as `.mp4` (ffmpeg needed), or as `.mkv` when the stream's video is VP8, under `OnlyFans/{username}/Livestreams/`. Nothing extra to install. Started from [cjb900](https://github.com/cjb900)'s Live Stream Monitor plugin. Each recorded stream's description, price, start and end times, length and view count are saved in the database, in the `livestreams` table.
+- **Keep a livestream's chat:** add `--live-chat`. On OnlyFans the comments and the running total of the tips are saved as subtitles (`.srt`) beside the recording, so players such as VLC show them at the moment they were said, also after going back. That file is deleted after 7 days, by the next `--live` or `--live-watch` run. What was tipped and when, the tip goal's progress and the viewers per minute stay in the database, without names. It's read every 30 seconds without telling OnlyFans that you're watching, so who gave which tip isn't known. On Fansly the chat goes to a `.jsonl` file. Nothing is ever posted.
 - **Keep noisy chats read:** `--live-watch --mark-read creator_a,creator_b` marks those OnlyFans creators' chats as read as their messages arrive, paid messages and tips included. Other chats aren't touched, and muted chats stay muted. To change who it's for without a restart, list them under `live_options.mark_read` in `config.json` instead.
 - **Download new posts as they appear:** `--live-watch --download-new creator_a,creator_b` downloads those OnlyFans creators' new posts and messages within seconds to a minute of arriving, with your usual filters. This helps when a post is only open for a short time. Once an hour it also checks whether their locked posts have opened, for example when an account switches to a paid subscription, and downloads those. To add or remove creators without a restart, list them under `live_options.download_new` in `config.json` instead; the running watcher picks up a change within seconds.
 - **Record Fansly livestreams:** `--live-watch` on a Fansly profile checks the followed creators who are live every 60 seconds, and also listens to Fansly's own live-event connection, the one the site keeps open, so a stream Fansly announces there is checked for at once.
+- **Watch a livestream while it's recorded:** add `--live-view` to `--live`, `--live-watch` or `ofscraper live_tui`. Each stream opens in [VLC](https://www.videolan.org/vlc/), which has to be installed, a few seconds behind. It plays the recording itself, so it opens no second connection to the site, and pausing or closing VLC doesn't affect the recording. With `--live-chat` the newest comments are shown over the picture; VLC then opens about 12 seconds after the recording starts, so that each comment comes with its moment.
 - **Check your library against the database:** find files the database says are downloaded but that are missing, empty or the wrong size, offline, and mark them to be downloaded again. See [Verify](https://github.com/cloakedkeys/OF-Scraper-Community/blob/main/VERIFY.md).
 - **Something's wrong?** Run `ofscraper doctor`. It checks the config file, the auth file, ffmpeg, the key files, the save and temp folders, the free-space limit and the database setting in a few seconds, without logging in or changing anything, and says what to fix.
 - **A run summary on your phone:** `--discord SUMMARY` sends one Discord message per run (or daemon pass) instead of log lines, for example `OnlyFans, main_profile: 12 creators, 47 new files (1.8 GB), 2 failed. Took 14 min.`, followed by a line per creator that got new files. The same summary reaches `post_script` as the `summary` key of its JSON input (`site`, `profile`, `started`, `finished`, `outcome`, `totals`, `creators`, `per_creator`), so a short script can forward it anywhere else. For example, to [ntfy](https://ntfy.sh):
@@ -313,7 +315,7 @@ OF-Scraper exits with a code that scripts, cron jobs and Task Scheduler can chec
 | `1` | Unexpected error. |
 | `130` | Interrupted with Ctrl+C. |
 
-In `--daemon` mode, each pass logs its outcome and resets for the next pass; stopping the daemon with `SIGTERM` exits `0`. Outside the daemon, `SIGTERM` isn't caught: the signal ends the run, and a shell reports `143`.
+In `--daemon` mode, each pass logs its outcome and resets for the next pass; stopping the daemon with `SIGTERM` exits `0`. `--live-watch` and `--live` without the daemon also save the recordings first and exit `0`. Otherwise `SIGTERM` isn't caught: the signal ends the run, and a shell reports `143`.
 
 **Docker restart policies:** a file or creator that keeps failing makes every run exit `4`. With `restart: on-failure` on a one-off run, Docker starts the container again straight after each run, so it loops without a pause. Run the container with `--daemon` and `restart: unless-stopped` instead: the daemon waits between passes, and a failed pass doesn't stop it.
 
@@ -322,6 +324,44 @@ Example cron job (every 3 hours, with `--auth-fail` so it never hangs waiting fo
 ```sh
 0 */3 * * *  ofscraper --action download -u ALL -o all -p normal --no-rich --auth-fail || echo "ofscraper exited with status $?"
 ```
+
+### Keep the livestream watcher running
+
+`--live-watch` keeps running, so start it once and let Docker or systemd restart it. A cron job would start another copy each time. Log in first: with `--auth-fail` it quits instead of asking when the login doesn't work.
+
+**Docker Compose:** use this `command` in the service, and add the other lines:
+
+```yaml
+    command: ["ofscraper", "--live-watch", "--auth-fail", "--no-rich", "-p", "normal"]
+    restart: unless-stopped
+    stop_grace_period: 1m # time to finish saving a recording
+```
+
+**Linux with systemd:** save this as `~/.config/systemd/user/ofscraper-watch.service`, with the path `which ofscraper` gives, then run the commands under it:
+
+```ini
+[Unit]
+Description=OF-Scraper watcher
+
+[Service]
+ExecStart=%h/.local/bin/ofscraper --live-watch --auth-fail --no-rich -p normal
+Restart=always
+RestartSec=60
+# a failed login needs you
+RestartPreventExitStatus=3
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now ofscraper-watch
+loginctl enable-linger   # keeps it running after you log out
+```
+
+Add `--download-new creator_a,creator_b` to also download those creators' new posts as they appear, or `--daemon 180` with your usual options for a full scrape every 3 hours beside it.
 
 ## Reporting a problem
 
