@@ -203,6 +203,8 @@ class Arrivals:
                 break
             await asyncio.sleep(wait)
             item = await read() or item
+            if uid not in self.creators:
+                return  # removed in the meantime
         media = _openable(item)
         if not media or self.seen.get((area, ident)) == media:
             return
@@ -291,6 +293,9 @@ class Arrivals:
             while self.jobs:
                 name = next(iter(self.jobs))
                 areas = self.jobs.pop(name)
+                if name not in self.creators.values():
+                    self.opened.discard(name)
+                    continue  # removed in the meantime
                 try:
                     await self._scan_creator(name, areas)
                 except OSError as e:
