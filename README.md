@@ -313,7 +313,7 @@ OF-Scraper exits with a code that scripts, cron jobs and Task Scheduler can chec
 | `1` | Unexpected error. |
 | `130` | Interrupted with Ctrl+C. |
 
-In `--daemon` mode, each pass logs its outcome and resets for the next pass; stopping the daemon with `SIGTERM` exits `0`. Outside the daemon, `SIGTERM` isn't caught: the signal ends the run, and a shell reports `143`.
+In `--daemon` mode, each pass logs its outcome and resets for the next pass; stopping the daemon with `SIGTERM` exits `0`. `--live-watch` and `--live` without the daemon also save the recordings first and exit `0`. Otherwise `SIGTERM` isn't caught: the signal ends the run, and a shell reports `143`.
 
 **Docker restart policies:** a file or creator that keeps failing makes every run exit `4`. With `restart: on-failure` on a one-off run, Docker starts the container again straight after each run, so it loops without a pause. Run the container with `--daemon` and `restart: unless-stopped` instead: the daemon waits between passes, and a failed pass doesn't stop it.
 
@@ -322,6 +322,44 @@ Example cron job (every 3 hours, with `--auth-fail` so it never hangs waiting fo
 ```sh
 0 */3 * * *  ofscraper --action download -u ALL -o all -p normal --no-rich --auth-fail || echo "ofscraper exited with status $?"
 ```
+
+### Keep the livestream watcher running
+
+`--live-watch` keeps running, so start it once and let Docker or systemd restart it. A cron job would start another copy each time. Log in first: with `--auth-fail` it quits instead of asking when the login doesn't work.
+
+**Docker Compose:** use this `command` in the service, and add the other lines:
+
+```yaml
+    command: ["ofscraper", "--live-watch", "--auth-fail", "--no-rich", "-p", "normal"]
+    restart: unless-stopped
+    stop_grace_period: 1m # time to finish saving a recording
+```
+
+**Linux with systemd:** save this as `~/.config/systemd/user/ofscraper-watch.service`, with the path `which ofscraper` gives, then run the commands under it:
+
+```ini
+[Unit]
+Description=OF-Scraper watcher
+
+[Service]
+ExecStart=%h/.local/bin/ofscraper --live-watch --auth-fail --no-rich -p normal
+Restart=always
+RestartSec=60
+# a failed login needs you
+RestartPreventExitStatus=3
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now ofscraper-watch
+loginctl enable-linger   # keeps it running after you log out
+```
+
+Add `--download-new creator_a,creator_b` to also download those creators' new posts as they appear, or `--daemon 180` with your usual options for a full scrape every 3 hours beside it.
 
 ## Reporting a problem
 
