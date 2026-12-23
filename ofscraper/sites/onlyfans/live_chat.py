@@ -255,7 +255,8 @@ class StreamChat:
         return pages
 
     def save(self, starts: dict, paths: list):
-        """Write the chat beside each recorded file, which started at ``starts[file]``. Never raises."""
+        """Write the chat beside each recorded file, which started at ``starts[file]``. One that can't be written is only
+        logged."""
         log.info(f"{self.username}: stream chat: {self.summary()}")
         paths = [path for path in paths if path in starts]
         for path, after in zip(paths, [*paths[1:], None]):
@@ -298,7 +299,8 @@ class StreamChat:
 
 def subtitles(lines, start: float, length: float | None = None) -> str:
     """The lines as an .srt for a video that starts at ``start``: the newest few, each for a few seconds."""
-    said = sorted((line.at - start, line) for line in lines if line.at >= start - SHOWN_SECONDS)
+    # by time only: several can come at the same moment, and stay in the order they came in
+    said = sorted(((line.at - start, line) for line in lines if line.at >= start - SHOWN_SECONDS), key=lambda one: one[0])
     if length:
         said = [(at, line) for at, line in said if at < length]
     # what's on screen changes when a line comes and when one goes
