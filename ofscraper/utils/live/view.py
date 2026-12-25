@@ -65,7 +65,7 @@ def start(chat=False):
 def watch(site, username, path, chat=False) -> bool:
     """Show one stream, from about now on, with what's said when ``chat`` is on. False if it's on screen already."""
     global _vlc
-    key = (site, username)
+    key, path = (site, username), pathlib.Path(path)
     player = _players.get(key)
     if player and player.path == path and not player.closed.is_set():
         return False
@@ -75,6 +75,8 @@ def watch(site, username, path, chat=False) -> bool:
     events.subscribe("live_stream", _on_stream)
     if chat:
         events.subscribe("live_chat", _on_chat)
+    if player:
+        player.over.set()
     _players[key] = Player(_vlc, path, username, BEHIND if chat else 0, join=True)
     _players[key].start()
     return True

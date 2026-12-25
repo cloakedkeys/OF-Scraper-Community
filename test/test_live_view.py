@@ -283,6 +283,29 @@ def test_watch_shows_only_the_stream_its_chosen_for(chosen, tmp_path):
     assert not view._players
 
 
+def test_watch_takes_the_path_as_text_too(chosen, tmp_path):
+    path = tmp_path / "a.mkv"
+    path.write_bytes(b"a")
+    assert view.watch("onlyfans", "ann", str(path))
+    first = player()
+    stream("recording", path)
+    assert player() is first
+    assert not view.watch("onlyfans", "ann", path)
+
+
+def test_watching_another_file_of_the_same_creator_ends_the_first_window(chosen, tmp_path):
+    first, second = tmp_path / "a.mkv", tmp_path / "b.mkv"
+    first.write_bytes(b"a")
+    second.write_bytes(b"b")
+    view.watch("onlyfans", "ann", first)
+    before = player()
+    assert view.watch("onlyfans", "ann", second)
+    assert player().path == second
+    assert before.over.is_set()
+    before.join(10)
+    assert not before.is_alive()
+
+
 def test_a_closed_window_stays_closed_until_watch_is_chosen_again(chosen, monkeypatch, tmp_path):
     monkeypatch.setattr(view.Player, "command", lambda self, chat: [self.vlc, "-c", ""])
     first, second = tmp_path / "a.mkv", tmp_path / "b.mkv"
