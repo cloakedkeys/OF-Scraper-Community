@@ -1,5 +1,6 @@
 """The main menu opens the livestream dashboard, as ``ofscraper live_tui`` does, and comes back after it."""
 
+import logging
 import sys
 
 import pytest
@@ -70,3 +71,15 @@ def test_the_settings_come_back_also_when_it_fails(opened, monkeypatch):
     assert menu.main_menu_action() is True
     assert "failed" in opened
     assert not live.options()["tui"]
+
+
+def test_leaving_the_login_for_the_menu_isnt_an_error(opened, monkeypatch, caplog):
+    def leaves(**kw):
+        opened.append("left")
+        raise checkers.AuthCheckLeft("back to the main menu")
+
+    monkeypatch.setattr(checkers, "check_auth", leaves)
+    with caplog.at_level(logging.INFO, logger="shared"):
+        assert menu.main_menu_action() is True
+    assert opened == ["left", "left"]
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
