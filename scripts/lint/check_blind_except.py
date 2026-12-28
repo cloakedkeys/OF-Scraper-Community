@@ -75,12 +75,12 @@ def count(findings):
     return dict(sorted(counts.items()))
 
 
-def compare(baseline, current, root=ROOT):
+def compare(baseline, current, root=None):
     """Return (more, fewer): keys whose count rose or fell against baseline.
 
-    A baseline entry whose file was deleted on disk is skipped in ``fewer`` so
-    parallel PRs deleting dead modules don't collide on the baseline file; the
-    next ``--update`` prunes deleted files automatically.
+    When ``root`` is given, a baseline entry whose file was deleted on disk is
+    skipped in ``fewer`` so parallel PRs deleting dead modules don't collide on
+    the baseline file; the next ``--update`` prunes deleted files automatically.
     """
     keys = baseline.keys() | current.keys()
     more = sorted(k for k in keys if current.get(k, 0) > baseline.get(k, 0))
@@ -88,7 +88,7 @@ def compare(baseline, current, root=ROOT):
         k
         for k in keys
         if current.get(k, 0) < baseline.get(k, 0)
-        and (root / k.rsplit(":", 1)[0]).exists()
+        and (root is None or (root / k.rsplit(":", 1)[0]).exists())
     )
     return more, fewer
 
@@ -146,7 +146,7 @@ def main(argv=None):
 
     failed = False
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
-    more, fewer = compare(baseline, current)
+    more, fewer = compare(baseline, current, root=ROOT)
     for key in more:
         failed = True
         path, rule = key.rsplit(":", 1)
