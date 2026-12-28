@@ -136,6 +136,11 @@ class Model:
             return True
         elif self.renewed:
             return True
+        fansly = self._model.get("fansly")
+        if isinstance(fansly, dict) and (
+            fansly.get("subscribed") or fansly.get("following")
+        ):
+            return True
         # 2. Timestamp check with Grace Period
         # We pull the grace window (default 1 day) from the environment
         grace_days = of_env.getattr("EXPIRED_GRACE_DEFAULT")
