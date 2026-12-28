@@ -174,10 +174,8 @@ def chromium(monkeypatch):
         monkeypatch.setattr(
             browser_login, "_using", lambda profile: [b for b in started if not b.closed.is_set()], raising=False
         )
-        monkeypatch.setattr(browser_login, "CLOSE_TIMEOUT", 1)
-        monkeypatch.setattr(browser_login.time, "sleep", lambda seconds: None)
-        real = asyncio.sleep
-        monkeypatch.setattr(browser_login.asyncio, "sleep", lambda seconds: real(min(seconds, 0.005)))
+        monkeypatch.setattr(browser_login, "_sleep", lambda seconds: time.sleep(min(seconds, 0.05)))
+        monkeypatch.setattr(browser_login, "_async_sleep", lambda seconds: asyncio.sleep(min(seconds, 0.005)))
         return started
 
     return install
@@ -239,7 +237,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 @pytest.mark.parametrize("logged_in", [True, False])
 def test_firefox_is_read_after_its_window_closes(monkeypatch, kept, logged_in):
-    monkeypatch.setattr(browser_login.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(browser_login, "_sleep", lambda seconds: time.sleep(min(seconds, 0.05)))
     sent_to = []
 
     def browser(args, **_):
@@ -267,8 +265,7 @@ def test_firefox_is_read_after_its_window_closes(monkeypatch, kept, logged_in):
 def test_a_firefox_that_restarts_itself_is_read_when_the_new_one_closes(monkeypatch):
     """A real program stands in for the one Firefox starts after an update."""
     children = []
-    real_sleep = time.sleep
-    monkeypatch.setattr(browser_login.time, "sleep", lambda seconds: real_sleep(min(seconds, 0.05)))
+    monkeypatch.setattr(browser_login, "_sleep", lambda seconds: time.sleep(min(seconds, 0.05)))
 
     def browser(args, **_):
         profile = args[args.index("-profile") + 1]
@@ -349,7 +346,7 @@ def test_a_profile_still_in_use_is_deleted_later_or_reported(monkeypatch, caplog
         return dict(LOGIN)
 
     monkeypatch.setattr(browser_login, "_firefox", firefox)
-    monkeypatch.setattr(browser_login.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(browser_login, "_sleep", lambda seconds: None)
     monkeypatch.setattr(shutil, "rmtree", rmtree)
     try:
         assert browser_login.log_in("Firefox", "firefox") == LOGIN
