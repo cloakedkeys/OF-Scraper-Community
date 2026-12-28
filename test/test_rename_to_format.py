@@ -217,9 +217,16 @@ def test_an_undo_whose_row_update_fails_gives_the_files_their_new_names_back(tmp
 
 
 @contextlib.contextmanager
-def read_lock(db):
+def read_lock(db, monkeypatch=None):
     """Another connection reading the database, as a scan or a viewer can:
     a commit then waits, and fails with "database is locked"."""
+    if monkeypatch is not None:
+        real_connect = sqlite3.connect
+        monkeypatch.setattr(
+            tool.sqlite3,
+            "connect",
+            lambda *a, **kw: real_connect(*a, **{**kw, "timeout": 0.05}),
+        )
     with closing(sqlite3.connect(db, isolation_level=None)) as reader:
         reader.execute("BEGIN")
         reader.execute("SELECT COUNT(*) FROM medias").fetchone()
@@ -227,7 +234,7 @@ def read_lock(db):
         reader.execute("ROLLBACK")
 
 
-def test_an_undo_whose_commit_fails_gives_the_files_their_new_names_back(tmp_path):
+def test_an_undo_whose_commit_fails_gives_the_files_their_new_names_back(tmp_path, monkeypatch):
     library = Library(tmp_path)
     library.post(501)
     library.add("abcdef.jpg", post_id=501)
@@ -237,7 +244,7 @@ def test_an_undo_whose_commit_fails_gives_the_files_their_new_names_back(tmp_pat
     undo_file = library.run(apply=True)["undo_file"]
     renamed = library.rows()
 
-    with read_lock(library.db), pytest.raises(sqlite3.OperationalError, match="locked"):
+    with read_lock(library.db, monkeypatch), pytest.raises(sqlite3.OperationalError, match="locked"):
         tool.undo(undo_file, apply=True)
 
     # nothing was saved, so the files keep the names their rows still record
@@ -250,7 +257,7 @@ def test_an_undo_whose_commit_fails_gives_the_files_their_new_names_back(tmp_pat
     assert library.rows() == rows
 
 
-def test_an_apply_whose_commit_fails_gives_the_files_their_old_names_back(tmp_path):
+def test_an_apply_whose_commit_fails_gives_the_files_their_old_names_back(tmp_path, monkeypatch):
     library = Library(tmp_path)
     library.post(501)
     library.add("abcdef.jpg", post_id=501)
@@ -258,7 +265,7 @@ def test_an_apply_whose_commit_fails_gives_the_files_their_old_names_back(tmp_pa
     rows = library.rows()
     library.formats("{model_username}/All/", "{media_id}.{ext}")
 
-    with read_lock(library.db), pytest.raises(sqlite3.OperationalError, match="locked"):
+    with read_lock(library.db, monkeypatch), pytest.raises(sqlite3.OperationalError, match="locked"):
         library.run(apply=True)
 
     # nothing was saved: the files are where their rows say, so the undo
@@ -796,6 +803,7 @@ def test_the_command_line_previews_applies_and_undoes(tmp_path, capsys):
         tool.main(["--undo", undo_file, str(library.db)])
 
 
+@pytest.mark.slow
 def test_it_runs_as_an_ofscraper_tool(tmp_path):
     library = Library(tmp_path)
     library.add("abcdef.jpg")
