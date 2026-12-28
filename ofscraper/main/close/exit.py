@@ -15,6 +15,7 @@ def shutdown():
 def forcedShutDown():
     restoreConsole()
     time.sleep(3)
+    close_log.gracefulClose()
     closeThreadExecutor()
     closeCache()
 
