@@ -710,10 +710,14 @@ class sessionManager:
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if self._session:
             try:
-                await self._session.__aexit__(exc_type, exc_val, exc_tb)
-                await self._resolver.close()
+                try:
+                    await self._session.__aexit__(exc_type, exc_val, exc_tb)
+                finally:
+                    if self._resolver is not None:
+                        await self._resolver.close()
             finally:
                 self._session = None
+                self._resolver = None
 
     async def _proxy_for(self, url):
         """OFSC_PROXY, else the system's proxy for the link's host, looked up

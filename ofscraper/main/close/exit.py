@@ -45,6 +45,12 @@ def closeThreadExecutor():
             common_globals.thread = None
     except ImportError:
         pass
+    try:
+        import ofscraper.db.operations_.wrapper as db_wrapper
+
+        db_wrapper.close_db_pool()
+    except ImportError:
+        pass
 
 
 def closeCache():
