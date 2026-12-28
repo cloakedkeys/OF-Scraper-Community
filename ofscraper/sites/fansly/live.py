@@ -25,7 +25,7 @@ import os
 import pathlib
 import re
 import threading  # noqa: F401  (accessed by tests as live.threading)
-from urllib.parse import parse_qsl, urljoin, urlparse
+from urllib.parse import urljoin, urlparse
 
 import ofscraper.utils.events as events
 import ofscraper.utils.live.runtime as runtime
