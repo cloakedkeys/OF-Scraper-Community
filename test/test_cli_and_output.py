@@ -16,6 +16,14 @@ import ofscraper.utils.args.main as args_main
     [
         (["--action", "download", "--bogus-flag"], "No such option"),
         (["--action", "download", "--after", "13/01/2021"], "isn't a date"),
+        (["--after", "abc"], "isn't a date"),
+        (["--before", "3 lightyears ago"], "isn't a date"),
+        (["--length-min", "abc"], "'abc' is not a valid integer"),
+        # a size humanfriendly can't read was a traceback
+        (["--size-min", "abc"], "Invalid value for '-sm' / '--size-min': 'abc' isn't a size"),
+        (["--size-max", "ten"], "'ten' isn't a size"),
+        (["--download-limit", "fast"], "'fast' isn't a size"),
+        (["db", "--size-min", "abc"], "'abc' isn't a size"),
     ],
 )
 def test_usage_error_prints_a_message_and_exits_2(monkeypatch, capsys, argv, message):
