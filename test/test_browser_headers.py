@@ -121,6 +121,36 @@ def test_on_the_wire_the_api_version_is_sent_back(monkeypatch, setup):
     assert "x-of-rev" not in photo
 
 
+@pytest.mark.parametrize("bad_rev", [
+    "",
+    "   ",
+    "not-a-revision",
+    "202612151212-aaaaaaaaaa\r\nX-Injected: 1",
+    "202612151212-aaaaaaaaaa\n",
+    "202612151212-zzzzzzzzzz",
+    "202612151212-" + "a" * 41,
+    "202612151212-abc",
+    "٢٠٢٦١٢١٥١٢١٢-aaaaaaaaaa",
+    12345,
+    None,
+])
+def test_malformed_revision_header_is_ignored(setup, bad_rev):
+    setup["BROWSER_HEADERS"] = True
+    browser.remember_revision(API, {"x-of-rev": bad_rev})
+    assert "x-of-rev" not in browser.headers_for(API, CHROME)
+
+    # A valid revision is kept and not overwritten by a subsequent bad value
+    browser.remember_revision(API, {"x-of-rev": "202612151212-a1b2c3d4e5"})
+    browser.remember_revision(API, {"x-of-rev": bad_rev})
+    assert browser.headers_for(API, CHROME)["x-of-rev"] == "202612151212-a1b2c3d4e5"
+
+
+def test_revision_header_from_non_api_host_is_ignored(setup):
+    setup["BROWSER_HEADERS"] = True
+    browser.remember_revision(PHOTO, {"x-of-rev": "202612151212-a1b2c3d4e5"})
+    assert "x-of-rev" not in browser.headers_for(API, CHROME)
+
+
 @pytest.mark.parametrize("version, brands", [
     (156, '"Not:A-Brand";v="8", "Chromium";v="156", "Microsoft Edge";v="156"'),
     (157, '"Not-A.Brand";v="99", "Microsoft Edge";v="157", "Chromium";v="157"'),
@@ -192,12 +222,22 @@ def test_off_or_another_host_adds_nothing(setup):
         assert browser.headers_for(url, CHROME) == {}
 
 
-@pytest.mark.parametrize("agent, found", [
-    (EDGE.format(159), None), (EDGE.format(146), None), (EDGE.format(120), "Chrome 120"),
-    (FIREFOX, "Firefox 140"), (FIREFOX.replace("140", "150"), None), ("made up", None), (None, None),
+@pytest.mark.parametrize("agent, today, found", [
+    (EDGE.format(159), date(2026, 12, 22), None),
+    (EDGE.format(146), date(2026, 12, 22), None),
+    (EDGE.format(120), date(2026, 12, 22), "Chrome 120"),
+    # Firefox 140 ESR is still supported through Sep 2026 (~15 months), then flagged after EOL
+    (FIREFOX, date(2026, 9, 15), None),
+    (FIREFOX, date(2026, 12, 22), "Firefox 140"),
+    # Firefox 128 ESR is still supported through Sep 2025, then flagged after EOL
+    (FIREFOX.replace("140", "128"), date(2025, 9, 15), None),
+    (FIREFOX.replace("140", "128"), date(2025, 12, 22), "Firefox 128"),
+    (FIREFOX.replace("140", "150"), date(2026, 12, 22), None),
+    ("made up", date(2026, 12, 22), None),
+    (None, date(2026, 12, 22), None),
 ])
-def test_an_old_user_agent(agent, found):
-    assert browser.outdated(agent, date(2026, 12, 22)) == found
+def test_an_old_user_agent(agent, today, found):
+    assert browser.outdated(agent, today) == found
 
 
 def test_doctor_warns_when_user_agent_is_outdated(tmp_path):

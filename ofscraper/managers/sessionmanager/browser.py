@@ -23,6 +23,7 @@ log = logging.getLogger("shared")
 
 API_HEADERS = frozenset({"app-token", "user-id", "x-bc", "sign", "time"})
 REVISION = "x-of-rev"
+_REVISION_RE = re.compile(r"\d{8,14}-[0-9a-fA-F]{6,40}", re.ASCII)
 
 _PHOTO = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 _FIREFOX_PHOTO = "image/avif,image/jxl,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
@@ -59,7 +60,11 @@ def remember_revision(url, headers):
     """Keep the site version an API reply names, for the next requests."""
     global _revision
     value = headers.get(REVISION)
-    if value and _is_api(url):
+    if (
+        isinstance(value, str)
+        and _REVISION_RE.fullmatch(value)
+        and _is_api(url)
+    ):
         _revision = value
 
 
@@ -147,17 +152,19 @@ def headers_for(url, user_agent, method="get"):
 
 
 def outdated(user_agent, today):
-    """"Chrome 120" when the user agent's Chrome or Firefox is more than a
-    year old, else None. Both have had a new version at least every four
-    weeks since these; a year is long enough for Firefox's slower ESR."""
+    """"Chrome 120" when the user agent's Chrome or Firefox is too old, else
+    None. Both ship a new version roughly every four weeks; Chrome allows ~13
+    months (14 releases) and Firefox allows ~16.5 months (18 releases) so
+    supported Firefox ESR branches (which don't tag themselves in the UA and
+    stay current for ~15 months including overlap) aren't flagged."""
     from datetime import date
 
-    for name, pattern, version, day in (
-        ("Chrome", r"\bChrome/(\d+)", 120, date(2023, 12, 5)),
-        ("Firefox", r"\bFirefox/(\d+)", 121, date(2023, 12, 19)),
+    for name, pattern, version, day, max_behind in (
+        ("Chrome", r"\bChrome/(\d+)", 120, date(2023, 12, 5), 14),
+        ("Firefox", r"\bFirefox/(\d+)", 121, date(2023, 12, 19), 18),
     ):
         found = re.search(pattern, user_agent or "")
         if found:
             newest = version + (today - day).days // 28
-            return f"{name} {found[1]}" if int(found[1]) < newest - 14 else None
+            return f"{name} {found[1]}" if int(found[1]) < newest - max_behind else None
     return None
