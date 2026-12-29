@@ -14,12 +14,16 @@ log = logging.getLogger("shared")
 
 
 class DataTableExtended(DataTable):
+    # update_width: a column is as wide as its values when it was filled, so a
+    # longer value written later (a status, a count) was cut off without it
     def update_cell_at_coord(self, coords, value):
-        self._update_cells(coords, value, self.update_cell_at)
+        self._update_cells(
+            coords, value, lambda coord, text: self.update_cell_at(coord, text, update_width=True)
+        )
 
     def update_cell_at_key(self, keys, col_key, value):
         self._update_cells(
-            keys, value, lambda key, text: self.update_cell(key, col_key, text)
+            keys, value, lambda key, text: self.update_cell(key, col_key, text, update_width=True)
         )
 
     def _update_cells(self, targets, value, update):

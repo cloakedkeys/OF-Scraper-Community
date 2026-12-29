@@ -7,7 +7,9 @@ import logging
 import threading
 from unittest.mock import AsyncMock, create_autospec
 
+import pytest
 from textual.widgets import Button, RichLog, Select
+from textual.widgets.data_table import ColumnKey
 
 import ofscraper.__main__  # noqa: F401  (import order: avoids a circular import)
 import ofscraper.commands.scraper.actions.download.download as download_mod
@@ -320,6 +322,37 @@ def test_run_monitor_pause_skip_and_cancel_controls():
             await pilot.click("#rm_btn_cancel")
             await pilot.pause()
             assert ctrl.cancelled is True
+
+            await pilot.click("#rm_btn_close")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
+
+
+@pytest.mark.parametrize("status", ["running", "done", "skipped", "cancelled"])
+def test_the_status_column_fits_every_status(status):
+    # the column took the width of "Queued", the first value, and a later
+    # longer one ("Running") was cut off
+    async def _exercise():
+        app = RunMonitorApp(
+            creators=["a_creator"],
+            snapshot=_sample_snapshot(),
+            control=RunControl(wire_download_stop=False),
+            subscribe_events=False,
+            attach_logger=False,
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            screen._on_event_creator_started(username="a_creator", total=3)
+            if status != "running":
+                screen._on_event_creator_finished(username="a_creator", status=status)
+            screen.flush_now()
+            await pilot.pause()
+            table = screen.query_one("#rm_creator_table", DataTableExtended)
+            column = table.columns[ColumnKey("status")]
+            room = column.get_render_width(table) - 2 * table.cell_padding
+            assert room >= len(status.title())
 
             await pilot.click("#rm_btn_close")
             await pilot.pause()

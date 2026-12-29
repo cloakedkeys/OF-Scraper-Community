@@ -49,3 +49,19 @@ def test_unexpected_update_errors_are_reported(caplog, monkeypatch):
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1 and "bad width" in caplog.text
     assert "removed row" not in caplog.text
+
+
+def test_a_longer_value_widens_its_column():
+    # updating a cell didn't widen the column, so a longer value was cut off
+    async def main():
+        app = _TableApp()
+        async with app.run_test() as pilot:
+            table = app.query_one(DataTableExtended)
+            for value in ("a much longer value", "an even longer value here"):
+                table.update_cell_at_key("kept", "name", value)
+                # the table works out column widths on its next refresh
+                await pilot.pause()
+                column = table.columns[next(iter(table.columns))]
+                assert column.get_render_width(table) - 2 * table.cell_padding >= len(value)
+
+    asyncio.run(main())

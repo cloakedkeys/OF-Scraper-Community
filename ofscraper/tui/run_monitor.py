@@ -285,6 +285,9 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
 
     def on_mount(self) -> None:
         creator_table = self.query_one("#rm_creator_table", DataTableExtended)
+        # a column is as wide as its first value, and updating a cell doesn't
+        # widen it: Status starts at "Queued", so fit the longest status up front
+        status_width = max(len(name) for name in ("Status", *_CREATOR_STATUS_STYLES))
         for key, label in (
             ("username", "Creator"),
             ("status", "Status"),
@@ -293,7 +296,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             ("failed", "Failed"),
             ("total", "Total"),
         ):
-            creator_table.add_column(label, key=key)
+            creator_table.add_column(label, key=key, width=status_width if key == "status" else None)
 
         failed_table = self.query_one("#rm_failed_table", DataTableExtended)
         for key, label in (
