@@ -13,4 +13,4 @@ coverage:
 
 comment:
   layout: "condensed_header, diff, files"
-  require_changes: false
+  require_changes: true
