@@ -281,7 +281,10 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
                                 allow_blank=False,
                                 id="rm_log_level",
                             )
-                        yield RichLog(id="rm_log_view", max_lines=MAX_LOG_ENTRIES, markup=False)
+                        # wrap at the pane's width (RichLog's min_width is 78)
+                        yield RichLog(
+                            id="rm_log_view", max_lines=MAX_LOG_ENTRIES, markup=False, wrap=True, min_width=0
+                        )
 
         yield Footer()
 
