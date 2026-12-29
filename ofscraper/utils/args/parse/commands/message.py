@@ -5,8 +5,8 @@ from ofscraper.utils.args.parse.group_bundles.check import (
 )
 from ofscraper.utils.args.parse.groups.check_content import url_group
 
-message_check = make_check_command(
-    "msg_check",
+# shared by msg_check and check messages
+SPEC = dict(
     short_help="""\b
                 Produces a media table from messages with filterable entries and quick downloads""",
     help="""The msg_check subcommand gathers information on media content from messages.
@@ -14,3 +14,6 @@ message_check = make_check_command(
     Allows unlocked media entries to be directly downloaded through the table.""",
     options=(common_args_check, url_group, main_check),
 )
+
+# the older spelling of check messages: still works, not listed
+message_check = make_check_command("msg_check", hidden=True, **SPEC)

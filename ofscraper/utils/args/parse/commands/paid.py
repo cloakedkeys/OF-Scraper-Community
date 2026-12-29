@@ -5,8 +5,8 @@ from ofscraper.utils.args.parse.group_bundles.check import (
 )
 from ofscraper.utils.args.parse.groups.check_content import username_group
 
-paid_check = make_check_command(
-    "paid_check",
+# shared by paid_check and check paid
+SPEC = dict(
     short_help="""\b
                 Produces a media table from purchases with filterable entries and quick downloads""",
     help="""
@@ -16,3 +16,6 @@ paid_check = make_check_command(
     """,
     options=(common_args_check, username_group, main_check),
 )
+
+# the older spelling of check paid: still works, not listed
+paid_check = make_check_command("paid_check", hidden=True, **SPEC)

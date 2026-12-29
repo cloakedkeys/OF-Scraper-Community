@@ -5,8 +5,8 @@ from ofscraper.utils.args.parse.group_bundles.check import (
 )
 from ofscraper.utils.args.parse.groups.check_content import username_group
 
-story_check = make_check_command(
-    "story_check",
+# shared by story_check and check stories
+SPEC = dict(
     short_help="""\b
                 Produces a media table from stories and highlights with filterable entries and quick downloads""",
     help="""
@@ -16,3 +16,6 @@ story_check = make_check_command(
     """,
     options=(username_group, force, common_args_check),
 )
+
+# the older spelling of check stories: still works, not listed
+story_check = make_check_command("story_check", hidden=True, **SPEC)
