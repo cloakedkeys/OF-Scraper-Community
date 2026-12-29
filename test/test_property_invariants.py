@@ -331,7 +331,7 @@ def test_placeholders_confine_paths_preserve_extensions_and_keep_part_ids(
     monkeypatch.setattr(
         placeholder.common_paths, "get_save_location", lambda *a, **k: str(save_root)
     )
-    monkeypatch.setattr(placeholder.config_file, "open_config", lambda: {})
+    monkeypatch.setattr(placeholder.config_wrapper, "current_config", lambda: {})
     monkeypatch.setattr(
         placeholder.manager,
         "Manager",

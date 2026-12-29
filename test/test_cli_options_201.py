@@ -387,7 +387,7 @@ def test_set_reads_a_number_setting_as_a_float():
 
 
 def test_set_is_taken_by_the_subcommands_that_read_settings():
-    commands = {name: program.commands[name] for name in ("manual", "metadata", "live_tui")}
+    commands = {name: program.commands[name] for name in ("manual", "metadata", "live_tui", "db")}
     commands.update(program.commands["check"].commands)
     for name, command in commands.items():
         assert "config_set" in {p.name for p in command.params}, name
@@ -435,3 +435,19 @@ def test_saving_a_config_menu_section_keeps_set_out_of_config_json(monkeypatch, 
     config_menu.run_config_section(section)
     written = json.loads(path.read_text(encoding="utf-8"))
     assert written["download_options"]["nfo"] is False
+
+
+def test_set_reaches_the_type_options_name_check(monkeypatch, tmp_path):
+    import ofscraper.utils.config.naming_check as naming_check
+
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(common_paths, "get_config_path", lambda *a, **k: path)
+    config_file.make_config()
+    args = AutoDotDict(_parse(["--set", "responsetype.timeline=Wall"]))
+    args.command = "OF-Scraper"
+    monkeypatch.setattr(global_args, "args", args)
+    monkeypatch.setattr(settings.read_args, "retriveArgs", lambda *a, **k: args)
+
+    # the timeline's posts are saved under the folder --set names, so a
+    # type_options entry for it is used, not reported as unused
+    assert naming_check.type_name("Wall") in naming_check.area_type_names()
