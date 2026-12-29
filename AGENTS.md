@@ -9,6 +9,7 @@ Remotes: `origin` (this repo; PRs target `main`), `contrib` (`cloakedkeys/OF-Scr
 - **Lint (run before every push):**
   - `ruff check`
   - `python scripts/lint/check_blind_except.py` (pass `--update` and commit the lower baseline whenever you remove a blind `except` in `ofscraper/` or an unspecced mock in `test/`)
+  - `python scripts/lint/check_global_patches.py` (tests may not patch a shared stdlib module such as `mod.time.sleep` or `sqlite3.connect`; patch the module's own seam, e.g. `sm._sleep`. Pass `--update` and commit the lower baseline whenever you remove one)
 - **Test:**
   - Single area (most changes): `python -m pytest test/test_<area>*.py`
   - Fast parallel suite (run locally for high-risk areas): `python -m pytest -n auto -m "not slow" test`
