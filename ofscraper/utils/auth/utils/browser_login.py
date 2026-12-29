@@ -38,6 +38,7 @@ import time
 import aiohttp
 import psutil
 
+from ofscraper.utils.auth import data as auth_data
 from ofscraper.utils.auth import site_rule
 from ofscraper.utils.auth.utils import safari_window
 from ofscraper.utils.context.run_async import run
@@ -198,13 +199,17 @@ def _auth(cookies: dict, token, user_agent):
     user = cookies.get("auth_id") or ""
     if not (user.isdecimal() and int(user) and cookies.get("sess") and token and user_agent):
         return None
-    return {
+    data = {
         "sess": cookies["sess"],
         "auth_id": user,
         "auth_uid": cookies.get(f"auth_uid_{user}", ""),
         "user_agent": user_agent,
         "x-bc": token,
     }
+    extra = auth_data.extra_cookies(cookies)
+    if extra:
+        data["cookies"] = extra
+    return data
 
 
 # ------------------------------------------------------------------ Chromium

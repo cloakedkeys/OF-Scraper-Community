@@ -426,7 +426,7 @@ def add_cookies():
     if settings.get_settings().anon:
         return None
     auth = auth_file.read_auth()
-    cookies = {}
+    cookies = dict(auth.get("cookies") or {}) if isinstance(auth.get("cookies"), dict) else {}
     cookies.update({"sess": auth["sess"]})
     cookies.update({"auth_id": auth["auth_id"]})
     cookies.update({"auth_uid_": auth["auth_uid"] or auth["auth_id"]})

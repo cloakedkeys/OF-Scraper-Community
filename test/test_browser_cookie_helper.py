@@ -73,6 +73,7 @@ def test_browser_cookie_helper_without_requests(monkeypatch):
     assert auth["auth_uid"] == ""
     assert auth["x-bc"] == "xbc-value"
     assert auth["user_agent"] == "ua"
+    assert auth["cookies"] == {"other": "ignored"}
 
 
 def test_browser_cookie_helper_overwrites_stale_cookies_and_picks_non_empty_uid(monkeypatch):
@@ -195,3 +196,72 @@ def test_browser_choice_fills_the_saved_auth_layout(monkeypatch):
         "user_agent": "ua",
         "x-bc": "xbc",
     }
+
+
+def test_extra_browser_cookies_flow_from_login_through_schema_requests_and_redaction(
+    monkeypatch, patch_settings
+):
+    import ofscraper.utils.auth.file as auth_file
+    import ofscraper.utils.auth.request as auth_request
+    import ofscraper.utils.auth.schema as auth_schema
+    import ofscraper.utils.auth.utils.browser_login as browser_login
+    import ofscraper.utils.logs.utils.sensitive as sensitive
+
+    patch_settings(anon=False)
+
+    # browser_login._auth preserves extra cookies while dropping other accounts' auth_uid_*
+    login = browser_login._auth(
+        {
+            "sess": "sess-secret-token-1234",
+            "auth_id": "424242",
+            "auth_uid_424242": "2fa-val",
+            "auth_uid_999999": "other-user-uid",
+            "fp": "fp-secret-value-5678",
+            "csrf": "csrf-secret-value",
+            "lang": "en",
+        },
+        "xbc-secret-token-1234",
+        "Mozilla/5.0",
+    )
+    assert login["cookies"] == {
+        "fp": "fp-secret-value-5678",
+        "csrf": "csrf-secret-value",
+        "lang": "en",
+    }
+
+    # auth_schema preserves extra cookies and strips any colliding core keys
+    cleaned = auth_schema.auth_schema(
+        {
+            **login,
+            "cookies": {
+                **login["cookies"],
+                "sess": "must-not-override",
+                "auth_uid_": "must-not-override",
+            },
+        }
+    )
+    assert cleaned["cookies"] == login["cookies"]
+
+    # add_cookies sends extra cookies with core auth keys taking precedence
+    monkeypatch.setattr(auth_request.auth_file, "read_auth", lambda: cleaned)
+    sent = auth_request.add_cookies()
+    assert sent == {
+        "fp": "fp-secret-value-5678",
+        "csrf": "csrf-secret-value",
+        "lang": "en",
+        "sess": "sess-secret-token-1234",
+        "auth_id": "424242",
+        "auth_uid_": "2fa-val",
+    }
+
+    # hide_secrets masks sensitive extra cookies without masking short values like "en"
+    patterns = []
+    monkeypatch.setattr(
+        sensitive,
+        "add_sensitive_pattern",
+        lambda pat, repl: patterns.append((pat, repl)),
+    )
+    auth_file.hide_secrets(cleaned)
+    replacements = {repl for _, repl in patterns}
+    assert {"{sess}", "{x-bc}", "{fp}", "{csrf}"} <= replacements
+    assert "{lang}" not in replacements
