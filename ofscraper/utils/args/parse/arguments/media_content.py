@@ -173,8 +173,8 @@ after_option = click.option(
     callback=range_end("date"),
 )
 
-# a calendar date with no time: YYYY-MM-DD or MM/DD/YYYY
-_BARE_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}")
+# a calendar date with no time: YYYY-MM-DD, YYYY/MM/DD, YYYY.MM.DD, YYYYMMDD or MM/DD/YYYY
+_BARE_DATE = re.compile(r"\d{4}([-/.])\d{1,2}\1\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|\d{8}", re.ASCII)
 
 
 def whole_last_day(text, value):
