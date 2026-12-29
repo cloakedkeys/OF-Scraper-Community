@@ -78,8 +78,9 @@ class MediaData:
     type: Any = _api("type", always=(MEDIA,))
     files: Any = _api("files", always=(MEDIA,))
     source: Any = _api("source")
-    video_sources: Any = _api("videoSources", always=(MEDIA,))
-    duration: Any = _api("duration", always=(MEDIA,))
+    # omitted on Stories/Highlights media payloads
+    video_sources: Any = _api("videoSources")
+    duration: Any = _api("duration")
     can_view: Any = _api("canView", always=(MEDIA,))
     date: Any = _api("createdAt", "postedAt", always=(MEDIA,))
     # Fansly's own metadata attached by the Fansly adapter

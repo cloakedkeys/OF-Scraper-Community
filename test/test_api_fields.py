@@ -23,6 +23,8 @@ MEDIA = {
     "files": {"full": {"url": "https://cdn.example.invalid/11.jpg"}},
     "videoSources": {"720": None, "240": None},
 }
+# Stories and Highlights media items omit videoSources and duration
+STORY_MEDIA = {k: v for k, v in MEDIA.items() if k not in ("videoSources", "duration")}
 # what every post has. OnlyFans leaves other fields out when they're empty
 POST = {
     "responseType": "post", "id": 1, "postedAt": "2026-11-05T10:00:00+00:00",
@@ -334,4 +336,66 @@ def test_secondary_endpoints_check_each_page(monkeypatch):
         ("mixed", 2),
         ("media", 1),
         ("media", 1),
+    ]
+
+
+def test_stories_and_highlights_without_video_sources_or_duration_do_not_warn(caplog):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import ofscraper.data.api.highlights as highlights
+
+    story_page = [
+        {"id": n, "media": [{**STORY_MEDIA, "id": 100 + n}]}
+        for n in range(1, api.ENOUGH_ITEMS + 1)
+    ]
+
+    @asynccontextmanager
+    async def respond_stories(**kwargs):
+        async def body():
+            return story_page
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    @asynccontextmanager
+    async def respond_highlights(**kwargs):
+        async def body():
+            return {"stories": story_page}
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    broken_story_page = [
+        {"id": n, "media": [{k: v for k, v in STORY_MEDIA.items() if k != "files"}]}
+        for n in range(1, api.ENOUGH_ITEMS + 1)
+    ]
+
+    @asynccontextmanager
+    async def respond_broken_stories(**kwargs):
+        async def body():
+            return broken_story_page
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    async def go():
+        async for _ in highlights.scrape_stories(SimpleNamespace(requests_async=respond_stories), CREATOR):
+            pass
+        async for _ in highlights.scrape_highlights_from_list(
+            SimpleNamespace(requests_async=respond_highlights), 55
+        ):
+            pass
+
+    async def go_broken():
+        async for _ in highlights.scrape_stories(SimpleNamespace(requests_async=respond_broken_stories), CREATOR):
+            pass
+
+    with caplog.at_level(logging.WARNING, logger="shared"):
+        asyncio.run(go())
+        assert caplog.records == []
+        asyncio.run(go_broken())
+
+    assert [record.getMessage() for record in caplog.records] == [
+        'OnlyFans sent 5 media items without "files", which every media item had before.'
+        " Its API may have changed, and some content may be missed or misnamed until"
+        " OF-Scraper is updated. Please report this message"
     ]
