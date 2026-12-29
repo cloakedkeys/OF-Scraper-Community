@@ -147,17 +147,33 @@ def _warn_for_kind(items, kind):
             )
 
 
+def warn_missing_media(items):
+    """Check nested ``media`` lists inside posts, messages, stories, or highlights."""
+    media_items = [
+        media
+        for raw in items
+        if isinstance(raw, dict)
+        for media in (raw.get("media") or ())
+        if isinstance(media, dict)
+    ]
+    if media_items:
+        _warn_for_kind(media_items, MEDIA)
+
+
 def warn_missing(items, kind):
     """Say once a run for each field that a page of OnlyFans' posts, messages,
     media items, or creators has gone without."""
     _warn_for_kind(items, kind)
     if kind in (POST, MESSAGE):
-        media_items = [
-            media
-            for raw in items
-            if isinstance(raw, dict)
-            for media in (raw.get("media") or ())
-            if isinstance(media, dict)
-        ]
-        if media_items:
-            _warn_for_kind(media_items, MEDIA)
+        warn_missing_media(items)
+
+
+def warn_missing_mixed(items):
+    """Check a page that mixes posts and messages (such as purchased content)."""
+    posts = [x for x in items if isinstance(x, dict) and x.get("responseType") == "post"]
+    messages = [x for x in items if isinstance(x, dict) and x.get("responseType") == "message"]
+    if posts:
+        _warn_for_kind(posts, POST)
+    if messages:
+        _warn_for_kind(messages, MESSAGE)
+    warn_missing_media(items)

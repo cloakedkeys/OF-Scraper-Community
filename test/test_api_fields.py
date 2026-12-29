@@ -272,3 +272,66 @@ def test_subscription_scan_checks_each_page(monkeypatch):
 
     asyncio.run(go())
     assert seen == [(6, api.MODEL)]
+
+
+def test_secondary_endpoints_check_each_page(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import ofscraper.data.api.highlights as highlights
+    import ofscraper.data.api.paid as paid
+    import ofscraper.data.api.pinned as pinned
+
+    seen = []
+    monkeypatch.setattr(api, "warn_missing", lambda items, kind: seen.append(("single", len(items), kind)))
+    monkeypatch.setattr(api, "warn_missing_mixed", lambda items: seen.append(("mixed", len(items))))
+    monkeypatch.setattr(api, "warn_missing_media", lambda items: seen.append(("media", len(items))))
+
+    @asynccontextmanager
+    async def respond_pinned(**kwargs):
+        async def body():
+            return {"list": [{**POST, "id": n} for n in range(1, 7)], "hasMore": False}
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    @asynccontextmanager
+    async def respond_paid(**kwargs):
+        async def body():
+            return {"list": [{**POST, "id": 1}, {**MESSAGE, "id": 2}], "hasMore": False}
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    @asynccontextmanager
+    async def respond_stories(**kwargs):
+        async def body():
+            return [{"id": 1, "media": [MEDIA]}]
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    @asynccontextmanager
+    async def respond_highlights(**kwargs):
+        async def body():
+            return {"stories": [{"id": 2, "media": [MEDIA]}]}
+
+        yield SimpleNamespace(status=200, json_=body)
+
+    async def go():
+        async for _ in pinned.scrape_pinned_posts(SimpleNamespace(requests_async=respond_pinned), CREATOR):
+            pass
+        async for _ in paid.scrape_paid(SimpleNamespace(requests_async=respond_paid), "a_creator"):
+            pass
+        async for _ in highlights.scrape_stories(SimpleNamespace(requests_async=respond_stories), CREATOR):
+            pass
+        async for _ in highlights.scrape_highlights_from_list(
+            SimpleNamespace(requests_async=respond_highlights), 55
+        ):
+            pass
+
+    asyncio.run(go())
+    assert seen == [
+        ("single", 6, api.POST),
+        ("mixed", 2),
+        ("media", 1),
+        ("media", 1),
+    ]
