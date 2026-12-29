@@ -198,3 +198,20 @@ def test_off_or_another_host_adds_nothing(setup):
 ])
 def test_an_old_user_agent(agent, found):
     assert browser.outdated(agent, date(2026, 12, 22)) == found
+
+
+def test_doctor_warns_when_user_agent_is_outdated(tmp_path):
+    import json
+
+    import ofscraper.commands.doctor as doctor
+
+    (tmp_path / "auth.json").write_text(
+        json.dumps({"sess": "s", "auth_id": "1", "x-bc": "x", "user_agent": EDGE.format(120)}),
+        encoding="utf-8",
+    )
+    report = doctor.Report()
+    doctor.check_onlyfans_auth(tmp_path, report)
+    ua_checks = [entry for entry in report.results if entry["check"] == "OnlyFans user agent"]
+    assert len(ua_checks) == 1
+    assert ua_checks[0]["status"] == doctor.WARN
+    assert "Chrome 120" in ua_checks[0]["detail"]

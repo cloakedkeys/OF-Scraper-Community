@@ -978,6 +978,7 @@ class sessionManager:
                             ),
                             **guard,
                         )
+                        browser.remember_revision(url, r.headers)
                         if not r.ok and r.status_code != 404:
                             error_text = r.text_()
                             log.debug(f"failed: {hide_link(r.url)}")
