@@ -362,7 +362,7 @@ def test_menu_home_shell_loop_dispatches_actions_and_restores_args(monkeypatch):
     assert menu.run_home_shell_loop(_FakeScraperManager()) is True
     assert events == ["live", "run:a_creator:nfo=True:prebuilt=True"]
     assert settings.get_args().usernames == []
-    assert settings.get_args().nfo is False
+    assert settings.get_args().nfo is None
 
 
 @pytest.mark.parametrize(
