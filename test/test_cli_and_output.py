@@ -52,9 +52,9 @@ def test_usage_error_prints_a_message_and_exits_2(monkeypatch, capsys, argv, mes
 # ----------------------------------------------------------------------
 
 EVERYDAY_FLAGS = [
-    "--action", "--usernames", "--posts", "--mediatype", "--after", "--before", "--date",
+    "--action", "--usernames", "--posts", "--media-type", "--date", "--size",
     "--site", "--profile", "--config", "--dry-run", "--daemon", "--live",
-    "--live-watch", "--nfo", "--block-ads", "--set", "--log", "--output", "--no-rich",
+    "--live-watch", "--nfo", "--block-ads", "--set", "--log", "--output", "--no-live-screen",
     "--version", "-h, --help ", "--help-all",
 ]
 
@@ -85,8 +85,14 @@ def test_help_lists_only_everyday_options_and_points_to_help_all(monkeypatch, ca
     for flag in ("--promo-price-min", "--naming-script", "--key-mode", "--textlength"):
         assert flag not in out, flag
     assert "ofscraper --help-all" in out
-    # commands and offline tools are still listed
-    assert "manual" in out and "Database tools" in out
+    # the everyday commands, each once, with the short forms among them
+    for command in ("download [CREATORS...]", "live [CREATORS...]", "run NAME", "manual", "check AREA", "db [TOOL]"):
+        assert command in out, command
+    assert "live_tui" not in out and "Database tools" not in out
+    # one name per option: the older spellings are only in --help-all
+    assert "-u, --usernames TEXT" in out and "--username," not in out
+    # --date covers --after and --before
+    assert "--date" in out and "--after" not in out.replace("(sets --after", "")
     assert out.count("\n") < _help_output(monkeypatch, capsys, "--help-all").count("\n") / 3
 
 
@@ -97,6 +103,7 @@ def test_help_all_lists_every_option(monkeypatch, capsys):
     for flag in flags:
         assert flag in out, flag
     assert "Database tools" in out
+    assert "--username, --users, --user" in out  # every spelling
 
 
 def test_options_left_out_of_help_still_parse():
