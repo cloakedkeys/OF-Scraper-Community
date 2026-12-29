@@ -151,6 +151,19 @@ def test_check_area_keeps_the_old_commands_rules(monkeypatch, area, old_name, ar
         assert exc.value.code == 2
 
 
+@pytest.mark.parametrize("area, old_name, args", CHECK_AREAS)
+def test_check_area_help_does_not_name_the_old_commands(monkeypatch, capsys, area, old_name, args):
+    for argv in (["check", area, "--help"], [old_name, "--help"]):
+        with pytest.raises(SystemExit):
+            _parse_cli(monkeypatch, argv)
+        out = capsys.readouterr().out
+        usage, body = out.split("\n", 1)
+        assert usage.startswith(f"Usage: OF-Scraper {' '.join(argv[:-1])} ")
+        # the text reads right under either name
+        for name in ("post_check", "msg_check", "story_check", "paid_check"):
+            assert name not in body
+
+
 def test_check_unknown_area_is_a_usage_error(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         _parse_cli(monkeypatch, ["check", "timeline", "-u", "a_creator"])
