@@ -14,8 +14,10 @@ from typing import ClassVar
 from textual.actions import SkipAction
 from textual.app import App
 from textual.binding import Binding, BindingType
+from textual.containers import ScrollableContainer
 from textual.errors import NoWidget
 from textual.geometry import Region
+from textual.scroll_view import ScrollView
 from textual.widget import Widget
 
 _ARROWS = ("up", "down", "left", "right")
@@ -52,46 +54,64 @@ def _on_screen(widget: Widget) -> Region:
         return Region()
 
 
+def _is_target(widget: Widget) -> bool:
+    """A scroll area takes focus only to scroll with the arrows: one with
+    nothing to scroll shows no highlight, so the selection seems to vanish."""
+    # a text box or list is a ScrollView too, and is always a target
+    if isinstance(widget, ScrollableContainer) and not isinstance(widget, ScrollView):
+        return bool(widget.max_scroll_x or widget.max_scroll_y)
+    return True
+
+
+def _gap(start: int, end: int, other_start: int, other_end: int) -> int:
+    """Cells between the ranges [start, end) and [other_start, other_end); 0 if they overlap."""
+    return max(other_start - end, start - other_end, 0)
+
+
 def _nearest(
     current: Widget,
     candidates: list[Widget],
     direction: str,
     on_screen: Callable[[Widget], Region] = _on_screen,
 ) -> Widget | None:
-    """The visible control closest to ``current`` in ``direction``.
+    """The visible control nearest to ``current`` in ``direction``.
 
+    Measured between edges, not centers, so a wide tab bar or panel is judged
+    by where it is, not by its middle. Only a control wholly past the current
+    one's edge counts: for "right", one that starts at or after its right
+    edge. The score is the gap ahead plus double the gap to the side (0 when
+    they share rows or columns), then how far apart their middles are.
     A terminal cell is about twice as tall as it is wide, so columns count half.
-    Only controls mainly that way count (within 45 degrees): one a little to
-    the right but far below isn't "right". Being off to the side counts
-    double, so the control straight ahead wins. A container of ``current``,
-    such as a scrolling screen that can take focus, is never a target: focus
-    there shows no highlight, so the selection seems to vanish.
+
+    A container of ``current``, such as a scrolling screen that can take
+    focus, is never a target, nor is a scroll area with nothing to scroll.
     """
     here = current.region
-    cx, cy = here.x + here.width / 2, here.y + here.height / 2
     holders = set(current.ancestors)
-    best: tuple[float, Widget] | None = None
+    best: tuple[tuple[float, float], Widget] | None = None
     for widget in candidates:
-        if widget is current or widget in holders:
+        if widget is current or widget in holders or not _is_target(widget):
             continue
         region = on_screen(widget)
         if not region.area:
             continue
-        dx = (region.x + region.width / 2 - cx) / 2
-        dy = region.y + region.height / 2 - cy
-        ahead, aside = {
-            "down": (dy, dx),
-            "up": (-dy, dx),
-            "right": (dx, dy),
-            "left": (-dx, dy),
-        }[direction]
-        if ahead <= 0 or abs(aside) > ahead:
+        across_x = _gap(here.x, here.right, region.x, region.right) / 2
+        across_y = _gap(here.y, here.bottom, region.y, region.bottom)
+        if direction == "right" and region.x >= here.right:
+            ahead, aside = (region.x - here.right) / 2, across_y
+        elif direction == "left" and region.right <= here.x:
+            ahead, aside = (here.x - region.right) / 2, across_y
+        elif direction == "down" and region.y >= here.bottom:
+            ahead, aside = region.y - here.bottom, across_x
+        elif direction == "up" and region.bottom <= here.y:
+            ahead, aside = here.y - region.bottom, across_x
+        else:
             continue
-        score = ahead + 2 * abs(aside)
+        middles = abs(region.center[0] - here.center[0]) / 2 + abs(region.center[1] - here.center[1])
+        score = (ahead + 2 * aside, middles)
         if best is None or score < best[0]:
             best = (score, widget)
     return best[1] if best else None
-
 
 class ArrowKeysApp(App):
     """List this before ``App`` in an OF-Scraper app's bases."""
@@ -106,7 +126,7 @@ class ArrowKeysApp(App):
         # SkipAction hands the key on as if this binding weren't there
         if current is None or _uses_key(current, direction):
             raise SkipAction()
-        chain = self.screen.focus_chain
+        chain = [w for w in self.screen.focus_chain if w is current or _is_target(w)]
         target = _nearest(current, chain, direction) if current.region.area else None
         if target is None and direction in ("up", "down") and current in chain:
             # the next control may be scrolled out of view: step to it without
