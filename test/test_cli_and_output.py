@@ -36,6 +36,18 @@ def test_usage_error_prints_a_message_and_exits_2(monkeypatch, capsys, argv, mes
     assert "Usage:" in err
     assert message in err
 
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_bool_is_not_a_size(value):
+    # bool is an int subclass: True would have been a size of 1 byte
+    import click
+
+    from ofscraper.utils.args.types.size import SizeType
+
+    with pytest.raises(click.BadParameter, match="isn't a size"):
+        SizeType().convert(value, None, None)
+    assert SizeType().convert(2048, None, None) == 2048
+
 # ----------------------------------------------------------------------
 # From test_output_level_quiet.py
 # --output LOW and --output PROMPT make the console quiet (#255).
