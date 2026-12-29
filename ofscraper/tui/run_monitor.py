@@ -163,6 +163,7 @@ _CREATOR_STATUS_STYLES: dict[str, str] = {
     "scanning": "cyan",
     "running": "bold cyan",
     "done": "green",
+    "failed": "bold red",
     "skipped": "yellow",
     "cancelled": "red",
 }

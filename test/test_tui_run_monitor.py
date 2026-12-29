@@ -458,7 +458,7 @@ def test_run_monitor_pause_skip_and_cancel_controls():
     asyncio.run(_exercise())
 
 
-@pytest.mark.parametrize("status", ["running", "done", "skipped", "cancelled"])
+@pytest.mark.parametrize("status", ["running", "done", "failed", "skipped", "cancelled"])
 def test_the_status_column_fits_every_status(status):
     # the column took the width of "Queued", the first value, and a later
     # longer one ("Running") was cut off
@@ -743,6 +743,70 @@ def test_user_first_data_phase_honors_skip_pause_and_cancel(monkeypatch):
     assert ("creator_started", {"username": "a_creator", "total": 0}) in recorded
     assert ("creator_finished", {"username": "b_creator", "status": "cancelled"}) in recorded
     assert all(kw["username"] != "b_creator" for name, kw in recorded if name == "creator_started")
+
+
+def test_user_first_phase1_failure_stays_failed_after_mark_finished(monkeypatch):
+    # a creator that raises during --users-first Phase-1 gathering never enters
+    # Phase 2; it must be marked "failed" so mark_finished() does not turn it
+    # into green "Done"
+    monkeypatch.setattr(command_mod.progress_updater.activity, "update_user", lambda **_kw: None)
+    monkeypatch.setattr(command_mod.progress_updater.activity, "update_overall", lambda **_kw: None)
+    monkeypatch.setattr(command_mod, "log_user_failure", lambda *_a, **_k: None)
+
+    class _TestCommandManager(command_mod.CommandManager):
+        def _data_helper(self, user):
+            pass
+
+        def _avatar_helper(self, ele):
+            pass
+
+    async def _data_func(_c, ele):
+        if ele.name == "a_creator":
+            raise RuntimeError("boom during scan")
+        return {ele.name: {"ele": ele, "postcollection": object()}}
+
+    async def _action_func(**_kw):
+        pass
+
+    def _worker(_control: RunControl) -> None:
+        async def _run():
+            cm = _TestCommandManager()
+            users = [_FakeCreator("a_creator"), _FakeCreator("b_creator")]
+            data = await cm._gather_user_first_data(
+                users, _FakeResettableSession(), _data_func
+            )
+            await cm._execute_user_first_actions(data, _action_func)
+
+        asyncio.run(_run())
+
+    async def _exercise():
+        app = RunMonitorApp(
+            creators=["a_creator", "b_creator"],
+            snapshot=_sample_snapshot(),
+            worker_fn=_worker,
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            screen = app.screen
+            assert screen._worker_thread is not None
+            await asyncio.to_thread(screen._worker_thread.join, 5.0)
+            screen.flush_now()
+            await pilot.pause()
+
+            assert screen.monitor_state.finished is True
+            assert screen.monitor_state.creators["a_creator"].status == "failed"
+            assert screen.monitor_state.creators["b_creator"].status == "done"
+
+            table = screen.query_one("#rm_creator_table", DataTableExtended)
+            failed_cell = table.get_cell("a_creator", "status")
+            done_cell = table.get_cell("b_creator", "status")
+            assert failed_cell.plain == "Failed"
+            assert "red" in str(failed_cell.style)
+            assert done_cell.plain == "Done"
+
+            await pilot.click("#rm_btn_close")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
 
 
 # --- Menu wiring: the monitor really opens for a monitored scrape ---

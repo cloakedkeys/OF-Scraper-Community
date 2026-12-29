@@ -57,7 +57,7 @@ class CreatorProgress:
     skipped: int = 0
     failed: int = 0
     stopped: int = 0
-    status: str = "queued"  # "queued" | "scanning" | "running" | "done" | "skipped" | "cancelled"
+    status: str = "queued"  # "queued" | "scanning" | "running" | "done" | "failed" | "skipped" | "cancelled"
 
     @property
     def completed(self) -> int:

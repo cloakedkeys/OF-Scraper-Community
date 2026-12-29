@@ -26,10 +26,8 @@ async def scanning(username):
     Then creator_started says its turn goes on (Running).
     """
     await events.emit("creator_scanning", username=username)
-    try:
-        yield
-    finally:
-        await events.emit("creator_started", username=username, total=0)
+    yield
+    await events.emit("creator_started", username=username, total=0)
 
 
 def log_user_failure(username, error, what=None):
@@ -133,15 +131,28 @@ class CommandManager:
                     progress_updater.activity.update_user(advance=1, visible=True)
                     continue
                 await events.emit("creator_started", username=ele.name, total=0)
+                failed = False
                 try:
                     self._data_helper(ele)
                     async with scanning(ele.name):
                         all_data.update(await data_func(c, ele))
                 except Exception as e:
+                    failed = True
                     log_user_failure(ele.name, e)
                     log.traceback_(f"failed with exception: {e}")
                     log.traceback_(traceback.format_exc())
                 finally:
+                    if failed:
+                        ctrl = get_active_run_control()
+                        if ctrl is not None and ctrl.is_skipped(ele.name):
+                            status = "skipped"
+                        elif ctrl is not None and ctrl.cancelled:
+                            status = "cancelled"
+                        else:
+                            status = "failed"
+                        await events.emit(
+                            "creator_finished", username=ele.name, status=status
+                        )
                     c.reset_sleep()
                     progress_updater.activity.update_user(advance=1, visible=True)
         progress_updater.activity.update_overall(advance=1, visible=True)
