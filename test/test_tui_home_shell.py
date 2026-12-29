@@ -171,7 +171,9 @@ def test_home_arrow_keys_move_along_the_card_row(size):
             await pilot.pause()
             assert isinstance(app.screen, HomeScreen)
             app.screen.query_one("#nav_tools").focus()
-            # focusing it scrolls it into view on a small screen
+            # focusing it scrolls it into view on a small screen, after the
+            # next refresh: let that come before waiting for the scroll
+            await pilot.pause()
             await pilot.wait_for_scheduled_animations()
             await pilot.press("right")
             await pilot.pause()
