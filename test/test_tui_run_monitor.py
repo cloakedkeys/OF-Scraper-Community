@@ -227,6 +227,70 @@ def test_the_first_download_ends_scanning():
     assert state.creators["a_creator"].status == "running"
 
 
+def test_the_header_names_each_step_before_the_creators_start(monkeypatch, patch_settings):
+    # the login check, the purchases scan and getting the creator list took
+    # minutes in all, and the monitor showed only "Starting run..."
+    import contextlib
+
+    import ofscraper.commands.scraper.scraper as scraper_mod
+
+    patch_settings(scrape_paid=True, users_first=False, actions=["download"])
+    steps = {name: threading.Event() for name in ("login", "purchases", "creators")}
+    go_on = {name: threading.Event() for name in steps}
+
+    def _step(name, result=None):
+        def _held(*_a, **_k):
+            steps[name].set()
+            go_on[name].wait(5.0)
+            return result
+
+        return _held
+
+    monkeypatch.setattr(scraper_mod, "check_auth", _step("login"))
+    monkeypatch.setattr(scraper_mod.live, "once_enabled", lambda: False)
+    monkeypatch.setattr(scraper_mod, "scrape_context_manager", contextlib.nullcontext)
+    monkeypatch.setattr(scraper_mod.progress_utils, "stop_live_screen", lambda **_k: contextlib.nullcontext())
+    monkeypatch.setattr(scraper_mod.progress_utils, "setup_live", lambda *_a, **_k: contextlib.nullcontext())
+    monkeypatch.setattr(scraper_mod, "scrape_paid_all", _step("purchases"))
+    monkeypatch.setattr(scraper_mod, "prepare", _step("creators", ([], None)))
+    monkeypatch.setattr(scraper_mod, "final_action", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        scraper_mod.scraperManager, "_process_users_actions_normal", lambda self, *_a: None
+    )
+
+    def _worker(_control: RunControl) -> None:
+        scraper_mod.scraperManager()._runner(menu=True, prebuilt=True)
+
+    seen: dict[str, str] = {}
+
+    async def _exercise():
+        app = RunMonitorApp(creators=["a_creator"], snapshot=_sample_snapshot(), worker_fn=_worker)
+        async with app.run_test(size=(120, 36)) as pilot:
+            screen = app.screen
+            for name in steps:
+                assert await asyncio.to_thread(steps[name].wait, 5.0)
+                screen.flush_now()
+                await pilot.pause()
+                seen[name] = str(screen.query_one("#rm_active_transfer").render())
+                go_on[name].set()
+            await asyncio.to_thread(screen._worker_thread.join, 5.0)
+            screen.flush_now()
+            await pilot.pause()
+            seen["end"] = str(screen.query_one("#rm_active_transfer").render())
+
+    try:
+        asyncio.run(_exercise())
+    finally:
+        for event in go_on.values():
+            event.set()
+    assert seen == {
+        "login": "Checking your login...",
+        "purchases": "Scanning your purchases...",
+        "creators": "Getting the creators to scrape...",
+        "end": "Run complete.",
+    }
+
+
 # --- Pure-Python unit tests ---
 
 

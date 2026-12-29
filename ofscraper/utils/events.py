@@ -26,6 +26,8 @@
 - ``creator_finished(username, status)``: a creator's turn ended; ``status``
   is "done", "failed", "skipped" or "cancelled" (the last two from the Run
   Monitor).
+- ``run_stage(text)``: the step a scrape is on before its creators start,
+  such as "Scanning your purchases..."; each can take a minute or more.
 - ``live_watcher``, ``live_poll``, ``live_stream``, ``live_chat``: lifecycle,
   polling, per-creator recording state, and Fansly chat events emitted by the
   livestream watcher and recorders via ``emit_sync``.
@@ -50,6 +52,7 @@ EVENTS = (
     "creator_started",
     "creator_scanning",
     "creator_finished",
+    "run_stage",
     "live_watcher",
     "live_poll",
     "live_stream",

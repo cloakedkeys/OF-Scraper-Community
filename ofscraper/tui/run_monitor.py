@@ -315,6 +315,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             events.subscribe("creator_started", self._on_event_creator_started)
             events.subscribe("creator_scanning", self._on_event_creator_scanning)
             events.subscribe("creator_finished", self._on_event_creator_finished)
+            events.subscribe("run_stage", self._on_event_run_stage)
 
         if self._attach_logger:
             handler = _MonitorLogHandler(self._enqueue_log)
@@ -343,6 +344,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             events.unsubscribe("creator_started", self._on_event_creator_started)
             events.unsubscribe("creator_scanning", self._on_event_creator_scanning)
             events.unsubscribe("creator_finished", self._on_event_creator_finished)
+            events.unsubscribe("run_stage", self._on_event_run_stage)
         if self._log_handler is not None:
             logger = logging.getLogger("shared")
             logger.removeHandler(self._log_handler)
@@ -376,6 +378,12 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             self._state.active_transfer = f"Scanning {uname}'s posts..."
             self._dirty_creators.add(uname)
             self._header_dirty = True
+
+    def _on_event_run_stage(self, *, text: str = "") -> None:
+        with self._state_lock:
+            if text and not self._state.finished:
+                self._state.active_transfer = str(text)
+                self._header_dirty = True
 
     def _on_event_creator_finished(self, *, username: str = "", status: str = "done") -> None:
         uname = str(username or "unknown")

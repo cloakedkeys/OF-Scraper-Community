@@ -21,6 +21,7 @@ import ofscraper.utils.config.data as data
 import ofscraper.utils.console as console
 import ofscraper.utils.context.exit as exit
 import ofscraper.utils.dry_run as dry_run
+import ofscraper.utils.events as events
 import ofscraper.utils.interactive as interactive
 import ofscraper.utils.live.screens as progress_utils
 import ofscraper.utils.live.turns as turns
@@ -53,6 +54,8 @@ from ofscraper.utils.context.run_async import run as run_async
 
 log = logging.getLogger("shared")
 
+_GETTING_CREATORS = "Getting the creators to scrape..."
+
 ACTION_SCRIPTS = {
     "like": after_like_action_script,
     "unlike": after_like_action_script,
@@ -74,6 +77,9 @@ class scraperManager(CommandManager):
                     raise SystemExit(130)
 
     def _runner(self, menu=False, prebuilt=False):
+        # the Run Monitor's header says which step the run is on before
+        # the first creator starts (each can take a minute or more)
+        events.emit_sync("run_stage", text="Checking your login...")
         check_auth(include_main_menu=menu)
         if live.once_enabled():
             # --live: record who is live now, then do the other actions
@@ -84,16 +90,18 @@ class scraperManager(CommandManager):
             with progress_utils.stop_live_screen(clear="all"):
                 with progress_utils.setup_live("main_activity"):
                     if settings.get_settings().scrape_paid:
+                        events.emit_sync("run_stage", text="Scanning your purchases...")
                         scrape_paid_all()
 
                     if not self.run_action:
                         pass
 
                     elif settings.get_settings().users_first:
+                        events.emit_sync("run_stage", text=_GETTING_CREATORS)
                         userdata, session = prepare(menu=menu, prebuilt=prebuilt)
                         self._process_users_actions_user_first(userdata, session)
                     else:
-
+                        events.emit_sync("run_stage", text=_GETTING_CREATORS)
                         userdata, session = prepare(menu=menu, prebuilt=prebuilt)
                         self._process_users_actions_normal(userdata, session)
 
