@@ -50,10 +50,19 @@ from ofscraper.utils.args.parse.groups.user_sort import user_sorting_options
 def db_args(func):
     @click.command(
         "db",
-        help="Print information from the database",
+        help="Print information from the database. 'ofscraper db' and 'ofscraper db query' are the same.",
         short_help="Print information from the database",
         epilog=tools.db_help_section(),
         show_constraints=True,
+    )
+    # ofscraper db query: the same command by its own name, beside the tools
+    # (ofscraper db <tool>); the word itself changes nothing
+    @click.argument(
+        "query",
+        required=False,
+        type=click.Choice(["query"]),
+        expose_value=False,
+        help="Optional: 'ofscraper db query' is 'ofscraper db'",
     )
     @click.option(
         "-ep",
