@@ -263,6 +263,25 @@ def test_run_a_range_and_the_pair_it_fills_replace_each_other(monkeypatch, prese
     assert run_cmd.resolve("daily", {"daily": preset}, extra) == expected
 
 
+@pytest.mark.parametrize(
+    ("preset", "extra", "expected"),
+    [
+        ({"size_min": "10MB"}, ["--size", "50MB..1GB"], (50_000_000, 1_000_000_000)),
+        ({"size": "1MB..2MB"}, ["--size-min", "5MB"], (5_000_000, None)),
+    ],
+    ids=["preset pair, range given", "preset range, pair given"],
+)
+def test_run_a_range_replaces_the_preset_on_the_real_program(preset, extra, expected):
+    # the real --size range and the preset's size_min don't clash: the
+    # options after the preset's name win
+    from ofscraper.utils.args.parse.commands.main import program
+
+    argv = run_cmd.resolve("daily", {"daily": {"actions": ["download"], **preset}}, extra)
+    ctx = program.make_context("OF-Scraper", argv)
+    assert (ctx.params["size_min"], ctx.params["size_max"]) == expected
+    assert ctx.params["actions"] == ["download"]
+
+
 def test_run_preset_keys_may_use_dashes(monkeypatch, tmp_path):
     config = write_presets(tmp_path, {"daily": {"block-ads": True, "mass-msg": False}})
 
