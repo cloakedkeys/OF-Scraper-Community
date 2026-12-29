@@ -45,7 +45,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 | [`paid_check`](#paid_check) (57 options) | Produces a media table from purchases with filterable entries and quick downloads |
 | [`post_check`](#post_check) (59 options) | Produces a media table from posts with filterable entries and quick downloads |
 | [`metadata`](#metadata) (92 options) | Modify metadata or db files |
-| [`db`](#db) (66 options) | Print information from the database |
+| [`db`](#db) (65 options) | Print information from the database |
 | [`live_tui`](#live_tui) (59 options) | Interactive TUI dashboard for monitoring and recording livestreams |
 | [`creator_names`](#creator_names-separate-entry-point) (argparse) | List and record the usernames each creator account has had. |
 | [`doctor`](#doctor-separate-entry-point) (argparse) | Check the setup without running a scrape. |
@@ -133,7 +133,7 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `db`
 
-**Options:** 66 · **`--help` summary:** Print information from the database. 'ofscraper db' and 'ofscraper db query' are the same.
+**Options:** 65 · **`--help` summary:** Print information from the database. 'ofscraper db' and 'ofscraper db query' are the same.
 
 `ofscraper db`, with user selection, area (`-o`) and media filters (type, size, length, downloaded, locked, preview, protected, post and media ids, dates), sorting and a hard limit. `--post-id` and `--media-id` take one id, or several separated by commas or spaces. An id is decimal digits, from any script. A value with no id in it, or with anything else (such as `²` or `-4`), is a usage error. It reads media rows from each selected creator's `user_data.db` and prints them as a table. `-ep`/`--export PATH` also writes a `.csv`. It makes no API calls for the media itself. With several creators, every selected creator's rows go into the one CSV. `--unmark-permanent-skips` narrows the rows to the permanent `skip_download_script` skips and sets them back to not downloaded after printing them. The offline database tools also run under it, as `ofscraper db verify`, `import-ofdl`, `move`, `rename`, `recover-collisions`, `creator-names`, `postgres-import`, `postgres-export` and `stash-sync` (`DB_TOOLS` in `ofscraper/commands/tools.py`). A tool name only counts as the first word after `db`, so option values such as `-u verify` still go to the query.
 
@@ -1546,14 +1546,6 @@ Creators to scan, by username (name,name2).
 Scan via a file with line-separated username(s)
 
 **Dest:** `file_usernames` · **Defined in:** `ofscraper/utils/args/parse/arguments/check.py`
-
-#### `query`
-
-**Type:** one of `query` · **Default:** none · **Commands:** `db`
-
-Optional: 'ofscraper db query' is 'ofscraper db'
-
-**Dest:** `query`
 
 #### `--export`
 

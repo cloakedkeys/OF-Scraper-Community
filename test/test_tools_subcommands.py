@@ -586,6 +586,20 @@ def test_db_query_is_the_db_command_by_its_own_name(new, old):
     assert isinstance(started, tuple)
 
 
+def test_db_unknown_tool_suggests_close_match_and_lists_tools():
+    with pytest.raises(click.UsageError) as exc:
+        parse_as_started(["db", "verfy"])
+    msg = str(exc.value)
+    assert "Unknown db tool 'verfy'" in msg
+    assert "Did you mean 'verify'?" in msg
+    assert "query" in msg and "verify" in msg
+
+
+def test_db_trailing_query_is_rejected():
+    with pytest.raises(click.UsageError):
+        parse_as_started(["db", "-u", "a_creator", "query"])
+
+
 def test_main_help_lists_the_verbs():
     for line in ("ofscraper download [CREATORS...]", "ofscraper live [CREATORS...]", "ofscraper manual [URLS...]"):
         assert line in main_cmd.program.epilog
