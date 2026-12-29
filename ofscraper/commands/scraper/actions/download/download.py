@@ -204,7 +204,7 @@ async def process_dicts(username, model_id, medialist, posts, on_result=None):
     if stop.requested.is_set():
         return (0, 0, 0, 0, 0)
     concurrency_limit = get_max_workers()
-    logging.getLogger("shared").info(
+    logging.getLogger("shared").debug(
         f"Downloading up to {concurrency_limit} "
         f"{'file' if concurrency_limit == 1 else 'files'} at a time"
     )

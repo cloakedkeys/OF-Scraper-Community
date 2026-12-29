@@ -40,10 +40,7 @@ def _compact_stat_str(stat_obj) -> str:
         if stat_obj.stopped_count:
             parts.append(f"{stat_obj.stopped_count} stopped")
         if stat_obj.total_bytes:
-            if stat_obj.total_bytes > 1024 * 1024 * 1024:
-                size_str = f"{stat_obj.total_bytes / (1024**3):.2f} GB"
-            else:
-                size_str = f"{stat_obj.total_bytes / (1024**2):.2f} MB"
+            size_str = format_size(stat_obj.total_bytes, binary=True)
             return f"([bold]{size_str}[/bold]) {', '.join(parts)}" if parts else f"([bold]{size_str}[/bold])"
         return ", ".join(parts)
     if isinstance(stat_obj, MetadataStats):
@@ -176,10 +173,7 @@ class DownloadStats:
 
     def __str__(self):
         # Format size
-        if self.total_bytes > 1024 * 1024 * 1024:
-            size_str = f"{self.total_bytes / (1024**3):.2f} GB"
-        else:
-            size_str = f"{self.total_bytes / (1024**2):.2f} MB"
+        size_str = format_size(self.total_bytes, binary=True)
 
         size_str = _styled(size_str, "bold", self.total_bytes > 0)
         videos_str = _count(self.video_count, "videos", "bold green")
@@ -321,6 +315,10 @@ class StatsManager:
                 label = "creator" if unchanged_count == 1 else "creators"
                 output_lines.append(f"{unchanged_count} unchanged {label}")
 
+        # When only a single creator and activity had reportable changes,
+        # print_user_activity_summary() already reported it; skip the duplicate block.
+        if any_active and len(self._stats) == 1 and len(stats_by_activity) == 1:
+            return
         (log.warning if any_active else log.info)("\n".join(output_lines))
 
     def print_user_activity_summary(
@@ -364,7 +362,7 @@ class StatsManager:
         import ofscraper.data.api.common.scan_range as scan_range
 
         scan_range.reset_hint()
-        log.info("All Scrape Activity statistics have been cleared.")
+        log.debug("Cleared scrape activity statistics.")
 
     def clear_paid_stats(self):
         """
@@ -662,7 +660,7 @@ class StatsManager:
             if total_dl:
                 output_lines.append(f" ➜ TOTAL ITEMS: {total_dl}")
             if dl_bytes:
-                output_lines.append(f" ➜ TOTAL DATA:  {format_size(dl_bytes)}")
+                output_lines.append(f" ➜ TOTAL DATA:  {format_size(dl_bytes, binary=True)}")
             if dl_vids:
                 output_lines.append(f" ➜ VIDEOS:      {dl_vids} downloaded")
             if dl_auds:
