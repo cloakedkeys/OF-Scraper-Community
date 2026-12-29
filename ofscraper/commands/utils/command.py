@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import traceback
 
@@ -16,6 +17,19 @@ from ofscraper.commands.utils.strings import (
 from ofscraper.data.posts.post import post_media_process
 
 log = logging.getLogger("shared")
+
+
+@contextlib.asynccontextmanager
+async def scanning(username):
+    """While a creator's posts are read: the Run Monitor shows it as Scanning.
+
+    Then creator_started says its turn goes on (Running).
+    """
+    await events.emit("creator_scanning", username=username)
+    try:
+        yield
+    finally:
+        await events.emit("creator_started", username=username, total=0)
 
 
 def log_user_failure(username, error, what=None):
@@ -89,7 +103,8 @@ class CommandManager:
         """Fetch one creator's data, then run the action on it."""
         # reset user activity to initiial
         self._data_helper(ele)
-        postcollection = await post_media_process(ele, c=c)
+        async with scanning(ele.name):
+            postcollection = await post_media_process(ele, c=c)
         if postcollection is None:
             return  # the scrape failed and has said so
         self._avatar_helper(ele)
@@ -120,7 +135,8 @@ class CommandManager:
                 await events.emit("creator_started", username=ele.name, total=0)
                 try:
                     self._data_helper(ele)
-                    all_data.update(await data_func(c, ele))
+                    async with scanning(ele.name):
+                        all_data.update(await data_func(c, ele))
                 except Exception as e:
                     log_user_failure(ele.name, e)
                     log.traceback_(f"failed with exception: {e}")

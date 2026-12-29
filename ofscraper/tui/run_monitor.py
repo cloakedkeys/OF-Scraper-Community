@@ -160,6 +160,7 @@ class _MonitorLogHandler(logging.Handler):
 
 _CREATOR_STATUS_STYLES: dict[str, str] = {
     "queued": "dim",
+    "scanning": "cyan",
     "running": "bold cyan",
     "done": "green",
     "skipped": "yellow",
@@ -312,6 +313,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             events.subscribe("item_downloaded", self._on_event_item_downloaded)
             events.subscribe("item_finished", self._on_event_item_finished)
             events.subscribe("creator_started", self._on_event_creator_started)
+            events.subscribe("creator_scanning", self._on_event_creator_scanning)
             events.subscribe("creator_finished", self._on_event_creator_finished)
 
         if self._attach_logger:
@@ -339,6 +341,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
             events.unsubscribe("item_downloaded", self._on_event_item_downloaded)
             events.unsubscribe("item_finished", self._on_event_item_finished)
             events.unsubscribe("creator_started", self._on_event_creator_started)
+            events.unsubscribe("creator_scanning", self._on_event_creator_scanning)
             events.unsubscribe("creator_finished", self._on_event_creator_finished)
         if self._log_handler is not None:
             logger = logging.getLogger("shared")
@@ -361,7 +364,16 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
                 self._state.set_creator_status(uname, "running")
             if total:
                 self._state.set_creator_total(uname, int(total))
-            self._state.active_transfer = f"Scanning {uname}..."
+            self._state.active_transfer = f"Working on {uname}..."
+            self._dirty_creators.add(uname)
+            self._header_dirty = True
+
+    def _on_event_creator_scanning(self, *, username: str = "") -> None:
+        uname = str(username or "unknown")
+        with self._state_lock:
+            if not self._control.is_skipped(uname):
+                self._state.set_creator_status(uname, "scanning")
+            self._state.active_transfer = f"Scanning {uname}'s posts..."
             self._dirty_creators.add(uname)
             self._header_dirty = True
 
@@ -444,7 +456,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
         with self._state_lock:
             self._state.finished = True
             for uname, prog in self._state.creators.items():
-                if prog.status in {"queued", "running"}:
+                if prog.status in {"queued", "scanning", "running"}:
                     prog.status = "cancelled" if self._control.cancelled else "done"
                     self._dirty_creators.add(uname)
             if error:

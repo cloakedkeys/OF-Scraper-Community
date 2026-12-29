@@ -162,6 +162,71 @@ def test_command_manager_honors_run_control_pause_skip_and_emits_creator_events(
     assert ("creator_finished", {"username": "b_creator", "status": "done"}) in recorded_events
 
 
+def test_a_creator_whose_posts_are_being_read_shows_scanning(monkeypatch):
+    # reading a creator's posts can take minutes (Fansly), and the row said
+    # Running or Queued with nothing to show for it
+    reading = threading.Event()
+    read_done = threading.Event()
+    seen: dict[str, str] = {}
+
+    async def _read_posts(ele, c=None):
+        reading.set()
+        await asyncio.to_thread(read_done.wait, 5.0)
+        return None  # nothing found: the turn ends
+
+    monkeypatch.setattr(command_mod, "post_media_process", _read_posts)
+    monkeypatch.setattr(command_mod.progress_updater.activity, "update_user", lambda **_kw: None)
+
+    class _Manager(command_mod.CommandManager):
+        def _data_helper(self, user):
+            pass
+
+    def _worker(_control: RunControl) -> None:
+        asyncio.run(
+            _Manager()._process_users_normal(
+                [_FakeCreator("a_creator")], _FakeAsyncSession(), lambda **_k: None
+            )
+        )
+
+    async def _exercise():
+        app = RunMonitorApp(
+            creators=["a_creator", "b_creator"],
+            snapshot=_sample_snapshot(),
+            worker_fn=_worker,
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            screen = app.screen
+            assert await asyncio.to_thread(reading.wait, 5.0)
+            screen.flush_now()
+            await pilot.pause()
+            seen["reading"] = screen.monitor_state.creators["a_creator"].status
+            seen["waiting"] = screen.monitor_state.creators["b_creator"].status
+            seen["header"] = str(screen.query_one("#rm_active_transfer").render())
+            seen["cell"] = str(
+                screen.query_one("#rm_creator_table", DataTableExtended).get_row("a_creator")
+            )
+            read_done.set()
+            await asyncio.to_thread(screen._worker_thread.join, 5.0)
+            screen.flush_now()
+            await pilot.pause()
+            seen["after"] = screen.monitor_state.creators["a_creator"].status
+
+    asyncio.run(_exercise())
+    assert seen["reading"] == "scanning"
+    assert "Scanning" in seen["cell"]
+    assert "Scanning a_creator" in seen["header"]
+    assert seen["waiting"] == "queued"
+    assert seen["after"] == "done"
+
+
+def test_the_first_download_ends_scanning():
+    # a Fansly page downloads as it is read: Running from the first item
+    state = RunMonitorState(["a_creator"])
+    state.set_creator_status("a_creator", "scanning")
+    state.record_item_finished("a_creator", media_id="1", result="downloaded")
+    assert state.creators["a_creator"].status == "running"
+
+
 # --- Pure-Python unit tests ---
 
 

@@ -20,6 +20,9 @@
   ``total`` 0 (in a users-first run, once for its fetch and once for its
   actions). The downloader sends it again with the creator's media count
   once that is known.
+- ``creator_scanning(username)``: the creator's posts are being read. Its
+  next creator_started (sent when the reading ends), item event or
+  creator_finished ends that; a Fansly page downloads as it is read.
 - ``creator_finished(username, status)``: a creator's turn ended; ``status``
   is "done", "failed", "skipped" or "cancelled" (the last two from the Run
   Monitor).
@@ -45,6 +48,7 @@ EVENTS = (
     "item_downloaded",
     "item_finished",
     "creator_started",
+    "creator_scanning",
     "creator_finished",
     "live_watcher",
     "live_poll",

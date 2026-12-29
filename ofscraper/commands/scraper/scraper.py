@@ -35,7 +35,11 @@ from ofscraper.commands.scraper.actions.download.download import downloader
 from ofscraper.commands.scraper.utils.jobqueue import jobqueue
 from ofscraper.commands.scraper.utils.prepare import prepare
 from ofscraper.commands.scraper.utils.schedule import DaemonWakeup, set_schedule
-from ofscraper.commands.utils.command import CommandManager, log_user_failure
+from ofscraper.commands.utils.command import (
+    CommandManager,
+    log_user_failure,
+    scanning,
+)
 from ofscraper.commands.utils.scrape_context import scrape_context_manager
 from ofscraper.data.posts.post import post_media_process
 from ofscraper.data.posts.scrape_paid import scrape_paid_all
@@ -99,13 +103,15 @@ class scraperManager(CommandManager):
         # Fansly downloads each page as it is scanned (sites/fansly/pipeline.py)
         if fansly_pipeline.applies():
             self._data_helper(ele)
-            collection = None
-            if fansly_pipeline.ordered():
-                # the whole list first; links are fetched again per chunk
-                collection = await post_media_process(ele, c=c)
-                if collection is None:
-                    return
-            await fansly_pipeline.run(ele, c, collection)
+            # pages download as they are read: the first download ends Scanning
+            async with scanning(ele.name):
+                collection = None
+                if fansly_pipeline.ordered():
+                    # the whole list first; links are fetched again per chunk
+                    collection = await post_media_process(ele, c=c)
+                    if collection is None:
+                        return
+                await fansly_pipeline.run(ele, c, collection)
             return
         await super()._process_user(ele, c, action_func)
 
