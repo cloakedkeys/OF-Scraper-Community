@@ -405,7 +405,7 @@ def test_session_sleep_stays_bounded_across_clock_jumps(monkeypatch, events):
     now = arrow.get("2026-06-01T12:00:00+00:00")
     slept = []
     monkeypatch.setattr(sm.arrow, "now", lambda *a, **k: now)
-    monkeypatch.setattr(sm.time, "sleep", slept.append)
+    monkeypatch.setattr(sm, "_sleep", slept.append)
 
     sleeper = sm.SessionSleep(
         sleep=2.0,
