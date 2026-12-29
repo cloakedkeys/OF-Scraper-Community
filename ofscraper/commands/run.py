@@ -98,6 +98,11 @@ def preset_argv(name, preset):
                 " option names with _ for -, without the dashes: block_ads for"
                 " --block-ads (ofscraper --help lists them)"
             )
+        if param.name == "config":
+            # the preset is read from a config.json, so it can't pick another
+            raise PresetError(
+                f'preset "{name}": "{key}" can\'t be set in a preset; pass --config on the command line'
+            )
         argv.extend(_tokens(name, key, param, value))
     return argv
 

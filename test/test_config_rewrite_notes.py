@@ -333,3 +333,18 @@ def test_presets_survive_the_rewrite_without_environment_values(config_path, log
     assert saved["presets"] == presets
     assert not [line for line in notes(logged) if "presets" in line]
     assert defaults()["presets"] == {}
+
+
+@pytest.mark.parametrize("presets", [{}, None], ids=["empty", "missing"])
+def test_empty_or_missing_presets_are_written_empty(config_path, logged, monkeypatch, presets):
+    monkeypatch.setenv("OFSC_PRESETS", '{"daily": {"nfo": true}}')
+    monkeypatch.setenv("OFSC_NFO", "true")
+    config = defaults()
+    if presets is None:
+        del config["presets"]  # an older file
+    config["filesize_mx"] = "1GB"  # a key nothing reads, so the file is rewritten
+
+    saved = start_with(config_path, config)
+
+    assert saved["presets"] == {}
+    assert not [line for line in notes(logged) if "presets" in line]

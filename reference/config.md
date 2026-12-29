@@ -148,7 +148,7 @@ Example: `{"creator_username": {"dir_format": "{model_username}/{year}"}, "12345
 
 Named sets of command-line options, at the top level of `config.json`, for `ofscraper run NAME [OPTIONS]`. `ofscraper run --list` prints each preset as the options it gives.
 
-- **Keys:** An option's name in the args, or one of its long names without the dashes, with `_` for `-` (`block_ads` for `--block-ads`, `mediatype` for `--mediatype`). A key that isn't an option stops the run with its name.
+- **Keys:** An option's name in the args, or one of its long names without the dashes, with `_` for `-` (`block_ads` for `--block-ads`, `mediatype` for `--mediatype`). A key that isn't an option stops the run with its name, and so does `config`: the preset is read from a `config.json`, so `--config` goes on the command line. `profile` can be set.
 - **Values:** `true` or `false` for a flag (`false` gives the `--no-...` side of a pair such as `--mass-only/--mass-skip`), a list or a single value for a repeatable option, and one value for the rest. `null` leaves the option out.
 - **Precedence:** The preset's options are put on the command line, so they win over `config.json` settings and the environment. An option given after the preset name replaces the preset's value for it, also for a repeatable option. The run then starts as usual, with the same checks of the options.
 

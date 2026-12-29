@@ -48,7 +48,10 @@ def test_tool_name_routes_to_module_main_with_remaining_args(monkeypatch, tool_n
     assert sys.argv == saved_argv
 
 
-@pytest.mark.parametrize("argv", [[], ["--help"], ["db", "--help"], ["--profile", "x", "stash_sync"]])
+@pytest.mark.parametrize(
+    "argv",
+    [[], ["--help"], ["db", "--help"], ["--profile", "x", "stash_sync"], ["--config", "x"], ["--config", "x", "-u", "run"]],
+)
 def test_non_tool_first_arg_reaches_load_main(monkeypatch, argv):
     called = []
     monkeypatch.setattr(entrypoint.load, "main", lambda: called.append(True))
@@ -108,7 +111,7 @@ def write_presets(tmp_path, presets):
     return path
 
 
-def run_preset(monkeypatch, argv):
+def run_preset(monkeypatch, argv, before=()):
     """ofscraper run ARGV; the normal start is replaced by a parse of the
     command line it is given, as the start makes it"""
     seen = {}
@@ -122,7 +125,7 @@ def run_preset(monkeypatch, argv):
 
     monkeypatch.setattr(entrypoint.load, "main", fake_load)
     saved_argv = list(sys.argv)
-    code = entrypoint.main(["run", *argv])
+    code = entrypoint.main([*before, "run", *argv])
     assert sys.argv == saved_argv
     return code, seen
 
@@ -190,3 +193,51 @@ def test_run_list_prints_the_presets(monkeypatch, tmp_path, capsys):
     assert seen == {}
     out = capsys.readouterr().out
     assert "daily" in out and "weekly" in out and "--block-ads" in out
+
+
+def test_run_config_in_a_preset_is_refused_and_profile_is_not(monkeypatch, tmp_path, capsys):
+    other = tmp_path / "other.json"
+    config = write_presets(
+        tmp_path, {"elsewhere": {"config": str(other)}, "second": {"profile": "second_profile"}}
+    )
+
+    code, seen = run_preset(monkeypatch, ["elsewhere", "--config", str(config)])
+
+    assert code == 2
+    assert seen == {}
+    err = capsys.readouterr().err
+    assert '"config" can\'t be set in a preset' in err and "--config on the command line" in err
+
+    code, seen = run_preset(monkeypatch, ["second", "--config", str(config)])
+    assert code is None
+    assert seen["params"]["profile"] == "second_profile"
+
+
+@pytest.mark.parametrize("presets", [{}, None], ids=["empty", "missing"])
+def test_run_empty_presets_act_as_missing_ones(monkeypatch, tmp_path, capsys, presets):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({} if presets is None else {"presets": presets}), encoding="utf-8")
+    monkeypatch.setenv("OFSC_PRESETS", '{"daily": {"nfo": true}}')
+
+    assert run_preset(monkeypatch, ["--list", "--config", str(path)]) == (0, {})
+    assert capsys.readouterr().out.startswith("No presets.")
+
+    assert run_preset(monkeypatch, ["daily", "--config", str(path)]) == (2, {})
+    assert 'no preset named "daily" in config.json (presets: none)' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "lead",
+    [["--config", "{path}"], ["--config={path}"], ["-cg", "{path}"]],
+    ids=["--config X", "--config=X", "-cg X"],
+)
+def test_run_reads_a_config_given_before_run(monkeypatch, tmp_path, lead):
+    config = write_presets(tmp_path, {"daily": DAILY})
+    lead = [word.replace("{path}", str(config)) for word in lead]
+
+    code, seen = run_preset(monkeypatch, ["daily", "-u", "a_creator"], before=lead)
+
+    assert code is None
+    assert seen["params"]["config"] == str(config)
+    assert seen["params"]["nfo"] is True
+    assert seen["params"]["usernames"] == ["a_creator"]
