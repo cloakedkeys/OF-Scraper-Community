@@ -723,6 +723,28 @@ def test_every_command_with_the_min_max_options_takes_the_range():
                 assert new in names, (cmd.name, new)
 
 
+def test_every_range_option_names_the_two_params_it_fills():
+    # presets read `fills` so a range on the command line replaces a
+    # preset's min/max and the other way round
+    from ofscraper.utils.args.main import main as commands
+
+    seen = 0
+    for cmd in [commands.program, *commands.program.commands.values()]:
+        names = {p.name for p in cmd.params}
+        for param in cmd.params:
+            if param.name in ("size", "length", "date"):
+                seen += 1
+                assert len(param.fills) == 2 and set(param.fills) <= names, (cmd.name, param.name)
+                assert param.name not in param.fills
+    assert seen
+    by_name = {p.name: p.fills for p in commands.program.params if hasattr(p, "fills")}
+    assert by_name == {
+        "size": ("size_min", "size_max"),
+        "length": ("length_min", "length_max"),
+        "date": ("after", "before"),
+    }
+
+
 def test_verify_apply_and_undo_state_machine(tmp_path):
     from hypothesis.stateful import run_state_machine_as_test
 

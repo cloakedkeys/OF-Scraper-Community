@@ -33,6 +33,16 @@ def _conflict(ctx, range_name, end_name):
     raise click.UsageError(f"{range_flag} can't be used with {end_flag}", ctx=ctx)
 
 
+class RangeOption(click.Option):
+    """A range option. ``fills`` names the two params it sets, low end
+    first, so code that merges options from elsewhere (presets) can treat
+    the range and its own options as one setting."""
+
+    def __init__(self, *args, fills, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fills = tuple(fills)
+
+
 def range_option(name, low, high, text, bigger="is bigger than"):
     """A ``--name MIN..MAX`` option setting the ``low`` and ``high`` params.
 
@@ -64,6 +74,8 @@ def range_option(name, low, high, text, bigger="is bigger than"):
     return click.option(
         f"--{name}",
         name,
+        cls=RangeOption,
+        fills=(low, high),
         metavar="MIN..MAX",
         help=text,
         expose_value=False,
