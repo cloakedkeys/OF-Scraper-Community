@@ -153,53 +153,10 @@ def store_device_id(device_id: str, path=None, now=None) -> dict:
 BY_HAND = "Paste the token and user agent"
 
 
-def _browser_login():
-    """The login from a browser window, when one is installed and chosen;
-    None for the token prompt. A login that fails comes back to the choice."""
-    import ofscraper.prompts.promptConvert as promptClasses
-    import ofscraper.utils.auth.utils.browser_login as browser_login
-    import ofscraper.utils.auth.utils.prompt as auth_prompt
-
-    windows = [f"{browser_login.CHOICE}{name}" for name in browser_login.installed()]
-    while windows:
-        question = {
-            "type": "list",
-            "name": "login",
-            "message": "How do you want to log in to Fansly?",
-            "choices": [*windows, BY_HAND],
-        }
-        chosen = promptClasses.batchConverter(question)["login"]
-        if not chosen or chosen == BY_HAND:
-            return None
-        login = auth_prompt.browser_window_login(
-            chosen.removeprefix(browser_login.CHOICE), browser_login.FANSLY
-        )
-        if login:
-            return login
-    return None
-
-
-def make_auth(auth=None, browser=False) -> dict:
-    """Get the token and user agent, then save them. With ``browser``, a
-    browser window is offered first, where one is installed."""
+def _manual_auth(auth: dict, console) -> dict:
+    """Prompt for the token and user agent by hand, validate, and save."""
     import ofscraper.prompts.prompts as prompts
-    import ofscraper.utils.console as console_
-    import ofscraper.utils.settings as settings
 
-    if settings.get_settings().auth_fail:
-        import ofscraper.main.close.exit_status as exit_status
-
-        log.info("auth failed quitting on error")
-        raise SystemExit(exit_status.AUTH)
-    auth = normalize(auth or read_auth())
-    console = console_.get_other_console()
-    login = _browser_login() if browser else None
-    if login:
-        auth.update(login)
-        path = write_auth(auth)
-        hide_token(auth.get("authorization_token"))
-        console.print(f"Your Fansly login is saved in {path}", style="yellow")
-        return auth
     console.print(
         "Fansly needs your authorization token and the browser's user agent.\n"
         "Token: in the browser's devtools on fansly.com, Application (Firefox: Storage) > Local Storage >\n"
@@ -217,6 +174,59 @@ def make_auth(auth=None, browser=False) -> dict:
     write_auth(auth)
     hide_token(auth.get("authorization_token"))
     return auth
+
+
+def make_auth(auth=None, browser=False) -> dict:
+    """Get the token and user agent, then save them. With ``browser``, a
+    browser window is offered first, where one is installed."""
+    import ofscraper.prompts.promptConvert as promptClasses
+    import ofscraper.utils.auth.utils.browser_login as browser_login
+    import ofscraper.utils.auth.utils.prompt as auth_prompt
+    import ofscraper.utils.console as console_
+    import ofscraper.utils.settings as settings
+    from ofscraper.prompts.cancel import PromptCancelled, _can_cancel, cancel_scope
+
+    if settings.get_settings().auth_fail:
+        import ofscraper.main.close.exit_status as exit_status
+
+        log.info("auth failed quitting on error")
+        raise SystemExit(exit_status.AUTH)
+    auth = normalize(auth or read_auth())
+    console = console_.get_other_console()
+    windows = (
+        [f"{browser_login.CHOICE}{name}" for name in browser_login.installed()]
+        if browser
+        else []
+    )
+    while windows:
+        question = {
+            "type": "list",
+            "name": "login",
+            "message": "How do you want to log in to Fansly?",
+            "choices": [*windows, BY_HAND],
+        }
+        chosen = promptClasses.batchConverter(question)["login"]
+        if not chosen:
+            if _can_cancel.get():
+                raise PromptCancelled()
+            return _manual_auth(dict(auth), console)
+        if chosen == BY_HAND:
+            saved = None
+            with cancel_scope():
+                saved = _manual_auth(dict(auth), console)
+            if saved is not None:
+                return saved
+            continue
+        login = auth_prompt.browser_window_login(
+            chosen.removeprefix(browser_login.CHOICE), browser_login.FANSLY
+        )
+        if login:
+            auth.update(login)
+            path = write_auth(auth)
+            hide_token(auth.get("authorization_token"))
+            console.print(f"Your Fansly login is saved in {path}", style="yellow")
+            return auth
+    return _manual_auth(auth, console)
 
 
 def edit_auth(browser=False) -> dict:

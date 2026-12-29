@@ -475,7 +475,7 @@ def test_safari_prompt_notes_and_full_disk_access_hint(monkeypatch):
         lambda: SimpleNamespace(print=lambda text, **k: said.append(text)),
     )
     monkeypatch.setattr(browser_login, "installed", lambda: {"Safari": "/Applications/Safari.app", "Chrome": "chrome"})
-    monkeypatch.setattr(prompt.browser_login, "log_in", lambda name, path: dict(LOGIN))
+    monkeypatch.setattr(prompt.browser_login, "log_in", lambda name, path, site=None: dict(LOGIN))
 
     assert prompt.browser_window_login("Safari") == LOGIN
     assert "upload a file or use your camera" in said[-1]
@@ -643,7 +643,19 @@ def test_snappy_is_unpacked(packed, unpacked):
     assert browser_login._unsnappy(packed) == unpacked
 
 
-@pytest.mark.parametrize("packed", [b"", b"\x05\x08abc", b"\x04\x08abc\x11\x09", b"\x03\x08ab"])
+@pytest.mark.parametrize(
+    "packed",
+    [
+        b"",
+        b"\x05\x08abc",
+        b"\x04\x08abc\x11\x09",
+        b"\x03\x08ab",
+        b"\x02\x08ab",
+        b"\x00\xf0",
+        b"\x04\x08abc\x02\x01",
+        b"\x04\x08abc\x03\x01\x00",
+    ],
+)
 def test_broken_snappy_is_a_value_error(packed):
     with pytest.raises(ValueError):
         browser_login._unsnappy(packed)
@@ -685,8 +697,9 @@ def test_fansly_in_a_chromium_window(monkeypatch, chromium, kept, logs_in):
     assert kept == []  # OnlyFans' signing rule isn't read from Fansly
 
 
+@pytest.mark.parametrize("conversion", [0, 1], ids=["utf-16", "utf-8"])
 @pytest.mark.parametrize("compression", [0, 1], ids=["as is", "snappy"])
-def test_fansly_in_a_firefox_window(monkeypatch, kept, compression):
+def test_fansly_in_a_firefox_window(monkeypatch, kept, conversion, compression):
     monkeypatch.setattr(browser_login, "_sleep", lambda seconds: time.sleep(min(seconds, 0.05)))
     sent_to = []
 
@@ -700,12 +713,13 @@ def test_fansly_in_a_firefox_window(monkeypatch, kept, compression):
             e.close()
         storage = profile / "storage" / "default" / "https+++fansly.com" / "ls"
         storage.mkdir(parents=True)
-        value = FANSLY_SESSION.encode()
+        encoding = "utf-8" if conversion else ("utf-16-le" if sys.byteorder == "little" else "utf-16-be")
+        value = FANSLY_SESSION.encode(encoding)
         with contextlib.closing(sqlite3.connect(storage / "data.sqlite")) as db:
             db.execute("CREATE TABLE data (key, conversion_type, compression_type, value)")
             db.execute(
-                "INSERT INTO data VALUES ('session_active_session', 1, ?, ?)",
-                (compression, snappy_literal(value) if compression else value),
+                "INSERT INTO data VALUES ('session_active_session', ?, ?, ?)",
+                (conversion, compression, snappy_literal(value) if compression else value),
             )
             db.commit()
 
@@ -759,3 +773,37 @@ def test_the_fansly_login_offers_a_browser_and_saves_its_login(monkeypatch, tmp_
     assert saved["authorization_token"] == FANSLY_TOKEN
     on_disk = json.loads(file.read_text(encoding="utf-8"))
     assert (on_disk["authorization_token"], on_disk["user_agent"]) == (FANSLY_TOKEN, AGENT)
+
+
+def test_fansly_browser_login_can_be_cancelled_with_escape(monkeypatch, tmp_path):
+    import ofscraper.prompts.promptConvert as promptClasses
+    import ofscraper.sites as sites
+    import ofscraper.sites.fansly.auth as fansly_auth
+    from ofscraper.prompts.cancel import PromptCancelled, _can_cancel
+    from ofscraper.tui.settings_editor import _default_browser_login
+
+    file = tmp_path / "fansly_auth.json"
+    monkeypatch.setattr(sites, "is_fansly", lambda: True)
+    monkeypatch.setattr(fansly_auth, "auth_path", lambda: file)
+    monkeypatch.setattr(browser_login, "installed", lambda: {"Edge": "edge"})
+    monkeypatch.setattr(prompt.console, "get_other_console", lambda: SimpleNamespace(print=lambda *a, **k: None))
+    seen_cancel = []
+    answers = iter([fansly_auth.BY_HAND])
+
+    def choose(question):
+        seen_cancel.append(_can_cancel.get())
+        try:
+            return {"login": next(answers)}
+        except StopIteration:
+            raise PromptCancelled()
+
+    def cancel_token(current):
+        assert _can_cancel.get() is True
+        raise PromptCancelled()
+
+    monkeypatch.setattr(promptClasses, "batchConverter", choose)
+    monkeypatch.setattr(fansly_auth, "token_prompt", cancel_token)
+    _default_browser_login()
+    # Esc in manual entry returned to the browser choice; Esc there left without saving
+    assert seen_cancel == [True, True]
+    assert not file.exists()

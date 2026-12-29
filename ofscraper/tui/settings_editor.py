@@ -389,8 +389,10 @@ def _default_browser_login() -> None:
 
     if sites.is_fansly():
         import ofscraper.sites.fansly.auth as fansly_auth
+        from ofscraper.prompts.cancel import cancel_scope
 
-        fansly_auth.edit_auth(browser=True)
+        with cancel_scope():
+            fansly_auth.edit_auth(browser=True)
         return
 
     import ofscraper.utils.auth.make as auth_make
@@ -1073,6 +1075,8 @@ class SettingsEditorScreen(Screen[bool]):
         )
 
     def _run_auth_flow(self, runner: Callable[[], None]) -> None:
+        from ofscraper.prompts.cancel import cancel_scope
+
         suspend_ctx = (
             self.app.suspend()
             if getattr(self.app, "_driver", None) is not None
@@ -1082,7 +1086,8 @@ class SettingsEditorScreen(Screen[bool]):
         error_message: str | None = None
         with suspend_ctx:
             try:
-                _run_outside_event_loop(runner)
+                with cancel_scope():
+                    _run_outside_event_loop(runner)
             except (OSError, ValueError, RuntimeError) as exc:
                 error_message = f"Auth update failed: {exc}"
         if error_message is not None:

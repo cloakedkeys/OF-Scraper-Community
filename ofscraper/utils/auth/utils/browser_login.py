@@ -503,19 +503,25 @@ def _firefox_cookies(profile, site) -> dict:
 
 def _firefox_token(profile, site):
     """The site's value from its localStorage; None when it isn't there.
-    Firefox compresses values that get smaller by it (compression_type 1,
-    Snappy): OnlyFans' random token doesn't, Fansly's JSON session does."""
+    Firefox stores values as UTF-16 (conversion_type 0) or UTF-8 (1), and
+    compresses values that get smaller by it (compression_type 1, Snappy):
+    OnlyFans' random token doesn't, Fansly's JSON session does."""
     file = profile / "storage" / "default" / f"https+++{site.host}" / "ls" / "data.sqlite"
     if not file.is_file():
         return None
     with contextlib.closing(sqlite3.connect(file)) as db:
         row = db.execute(
-            "SELECT compression_type, value FROM data WHERE key = ?", (site.token_key,)
+            "SELECT conversion_type, compression_type, value FROM data WHERE key = ?",
+            (site.token_key,),
         ).fetchone()
-    if row is None or row[0] not in (0, 1):
+    if row is None or row[0] not in (0, 1) or row[1] not in (0, 1) or row[2] is None:
         return None
-    value = row[1].encode() if isinstance(row[1], str) else row[1]
-    return (_unsnappy(value) if row[0] else value).decode()
+    conversion, compression, raw = row
+    if isinstance(raw, str):
+        return raw if compression == 0 else None
+    value = _unsnappy(raw) if compression else raw
+    encoding = "utf-8" if conversion else ("utf-16-le" if sys.byteorder == "little" else "utf-16-be")
+    return value.decode(encoding)
 
 
 def _unsnappy(data: bytes) -> bytes:
@@ -538,8 +544,12 @@ def _unsnappy(data: bytes) -> bytes:
                 length = tag >> 2
                 if length >= 60:
                     extra = length - 59
+                    if at + extra > len(data):
+                        raise ValueError("cut short")
                     length = int.from_bytes(data[at : at + extra], "little")
                     at += extra
+                if at + length + 1 > len(data):
+                    raise ValueError("cut short")
                 out += data[at : at + length + 1]
                 at += length + 1
                 continue
@@ -548,6 +558,8 @@ def _unsnappy(data: bytes) -> bytes:
                 at += 1
             else:  # at a 2- or 4-byte offset
                 width = 2 if kind == 2 else 4
+                if at + width > len(data):
+                    raise ValueError("cut short")
                 length, offset = (tag >> 2) + 1, int.from_bytes(data[at : at + width], "little")
                 at += width
             if not 0 < offset <= len(out):
