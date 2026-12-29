@@ -390,7 +390,7 @@ def _default_browser_login() -> None:
     if sites.is_fansly():
         import ofscraper.sites.fansly.auth as fansly_auth
 
-        fansly_auth.edit_auth()
+        fansly_auth.edit_auth(browser=True)
         return
 
     import ofscraper.utils.auth.make as auth_make

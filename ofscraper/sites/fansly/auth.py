@@ -150,8 +150,38 @@ def store_device_id(device_id: str, path=None, now=None) -> dict:
     return auth
 
 
-def make_auth(auth=None) -> dict:
-    """Ask for the token and user agent, then save them."""
+BY_HAND = "Paste the token and user agent"
+
+
+def _browser_login():
+    """The login from a browser window, when one is installed and chosen;
+    None for the token prompt. A login that fails comes back to the choice."""
+    import ofscraper.prompts.promptConvert as promptClasses
+    import ofscraper.utils.auth.utils.browser_login as browser_login
+    import ofscraper.utils.auth.utils.prompt as auth_prompt
+
+    windows = [f"{browser_login.CHOICE}{name}" for name in browser_login.installed()]
+    while windows:
+        question = {
+            "type": "list",
+            "name": "login",
+            "message": "How do you want to log in to Fansly?",
+            "choices": [*windows, BY_HAND],
+        }
+        chosen = promptClasses.batchConverter(question)["login"]
+        if not chosen or chosen == BY_HAND:
+            return None
+        login = auth_prompt.browser_window_login(
+            chosen.removeprefix(browser_login.CHOICE), browser_login.FANSLY
+        )
+        if login:
+            return login
+    return None
+
+
+def make_auth(auth=None, browser=False) -> dict:
+    """Get the token and user agent, then save them. With ``browser``, a
+    browser window is offered first, where one is installed."""
     import ofscraper.prompts.prompts as prompts
     import ofscraper.utils.console as console_
     import ofscraper.utils.settings as settings
@@ -163,6 +193,13 @@ def make_auth(auth=None) -> dict:
         raise SystemExit(exit_status.AUTH)
     auth = normalize(auth or read_auth())
     console = console_.get_other_console()
+    login = _browser_login() if browser else None
+    if login:
+        auth.update(login)
+        path = write_auth(auth)
+        hide_token(auth.get("authorization_token"))
+        console.print(f"Your Fansly login is saved in {path}", style="yellow")
+        return auth
     console.print(
         "Fansly needs your authorization token and the browser's user agent.\n"
         "Token: in the browser's devtools on fansly.com, Application (Firefox: Storage) > Local Storage >\n"
@@ -182,15 +219,16 @@ def make_auth(auth=None) -> dict:
     return auth
 
 
-def edit_auth() -> dict:
-    """Edit ``fansly_auth.json`` from the interactive menu."""
+def edit_auth(browser=False) -> dict:
+    """Edit ``fansly_auth.json`` from the interactive menu; ``browser`` offers
+    a browser window first."""
     import ofscraper.utils.console as console_
 
     try:
         current = read_auth()
     except (ValueError, OSError):
         current = empty()
-    updated = make_auth(current)
+    updated = make_auth(current, browser=browser)
     # make_auth returns only after saving; cancelled or failed edits keep the cache.
     import ofscraper.utils.profiles.data as profile_data
 
@@ -241,5 +279,5 @@ def load() -> dict:
         raise SystemExit(exit_status.AUTH)
     if problems(auth):
         log.info("Fansly auth is missing or incomplete")
-        auth = make_auth(auth)
+        auth = make_auth(auth, browser=True)
     return auth
