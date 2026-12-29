@@ -8,11 +8,14 @@ tabs keep all four.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import ClassVar
 
 from textual.actions import SkipAction
 from textual.app import App
 from textual.binding import Binding, BindingType
+from textual.errors import NoWidget
+from textual.geometry import Region
 from textual.widget import Widget
 
 _ARROWS = ("up", "down", "left", "right")
@@ -40,18 +43,39 @@ def _uses_key(widget: Widget, key: str) -> bool:
     return False
 
 
-def _nearest(current: Widget, candidates: list[Widget], direction: str) -> Widget | None:
+def _on_screen(widget: Widget) -> Region:
+    """The part of ``widget`` that's on screen: a control scrolled out of its
+    container still has a region, which can lie over other controls."""
+    try:
+        return widget.screen.find_widget(widget).visible_region
+    except NoWidget:
+        return Region()
+
+
+def _nearest(
+    current: Widget,
+    candidates: list[Widget],
+    direction: str,
+    on_screen: Callable[[Widget], Region] = _on_screen,
+) -> Widget | None:
     """The visible control closest to ``current`` in ``direction``.
 
     A terminal cell is about twice as tall as it is wide, so columns count half.
-    Being off to the side counts double, so the control straight ahead wins.
+    Only controls mainly that way count (within 45 degrees): one a little to
+    the right but far below isn't "right". Being off to the side counts
+    double, so the control straight ahead wins. A container of ``current``,
+    such as a scrolling screen that can take focus, is never a target: focus
+    there shows no highlight, so the selection seems to vanish.
     """
     here = current.region
     cx, cy = here.x + here.width / 2, here.y + here.height / 2
+    holders = set(current.ancestors)
     best: tuple[float, Widget] | None = None
     for widget in candidates:
-        region = widget.region
-        if widget is current or not region.area:
+        if widget is current or widget in holders:
+            continue
+        region = on_screen(widget)
+        if not region.area:
             continue
         dx = (region.x + region.width / 2 - cx) / 2
         dy = region.y + region.height / 2 - cy
@@ -61,7 +85,7 @@ def _nearest(current: Widget, candidates: list[Widget], direction: str) -> Widge
             "right": (dx, dy),
             "left": (-dx, dy),
         }[direction]
-        if ahead <= 0:
+        if ahead <= 0 or abs(aside) > ahead:
             continue
         score = ahead + 2 * abs(aside)
         if best is None or score < best[0]:

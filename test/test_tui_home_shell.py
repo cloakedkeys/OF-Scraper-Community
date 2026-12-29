@@ -151,6 +151,41 @@ def test_home_shell_opens_in_scrape_and_escape_shows_the_launcher():
     asyncio.run(_exercise())
 
 
+@pytest.mark.parametrize("size", [(120, 36), (100, 30), (80, 24), (160, 45)])
+def test_home_arrow_keys_move_along_the_card_row(size):
+    # right from card 5 went to the screen's scroll container (no highlight:
+    # the selection seemed to vanish) or to a footer button further down
+    _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
+
+    async def _exercise():
+        app = OFScraperApp(
+            snapshot_loader=snap_loader,
+            creators_loader=creators_loader,
+            auth_loader=auth_loader,
+            site_switcher=switch_site,
+            profile_switcher=switch_profile,
+        )
+        async with app.run_test(size=size) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, HomeScreen)
+            app.screen.query_one("#nav_tools").focus()
+            # focusing it scrolls it into view on a small screen
+            await pilot.wait_for_scheduled_animations()
+            await pilot.press("right")
+            await pilot.pause()
+            assert app.focused.id == "nav_settings"
+            await pilot.press("left", "left")
+            await pilot.pause()
+            assert app.focused.id == "nav_manual"
+
+            await pilot.press("q")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
+
+
 def test_home_launcher_arrow_keys_follow_the_card_grid_to_the_footer():
     _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
 
