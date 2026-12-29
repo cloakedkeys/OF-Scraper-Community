@@ -76,20 +76,16 @@ def test_db_tool_runs_the_same_tool_as_its_old_name(monkeypatch, short_name):
 
 
 @pytest.mark.parametrize(
-    "argv, usage",
-    [
-        (["db", "verify"], "ofscraper db verify"),
-        (["verify"], "ofscraper verify"),
-        (["db", "rename"], "ofscraper db rename"),
-        (["rename_to_format"], "ofscraper rename_to_format"),
-    ],
+    "argv",
+    [["db", short] for short in sorted(tools.DB_TOOLS)] + [[old] for old in sorted(tools.DB_TOOLS.values())],
+    ids=" ".join,
 )
-def test_usage_line_names_the_command_as_typed(monkeypatch, capsys, argv, usage):
+def test_usage_line_names_the_command_as_typed(monkeypatch, capsys, argv):
     monkeypatch.setattr(entrypoint.load, "main", lambda: pytest.fail("normal startup ran"))
     with pytest.raises(SystemExit) as exc:
         entrypoint.main([*argv, "--help"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.startswith(f"usage: {usage} ")
+    assert capsys.readouterr().out.startswith(f"usage: ofscraper {' '.join(argv)} ")
 
 
 @pytest.mark.parametrize(
