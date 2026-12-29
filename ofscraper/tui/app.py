@@ -100,7 +100,9 @@ HOME_SHELL_CSS = (
 }
 
 .home_card {
-    height: auto;
+    /* fill the grid cell: the row is as tall as its tallest card, and a
+       card with a shorter description would otherwise be shorter */
+    height: 100%;
     min-height: 5;
     padding: 1;
     border: solid $panel;

@@ -263,6 +263,38 @@ def test_home_footer_keys_are_not_covered():
     asyncio.run(_exercise())
 
 
+@pytest.mark.parametrize("size", [(120, 40), (150, 45), (200, 50), (80, 30)])
+def test_home_cards_in_a_row_are_the_same_height(size):
+    # each card was as tall as its own description: a one-line one
+    # (Livestreams) was shorter than the two-line ones beside it
+    _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
+
+    async def _exercise():
+        app = OFScraperApp(
+            snapshot_loader=snap_loader,
+            creators_loader=creators_loader,
+            auth_loader=auth_loader,
+            site_switcher=switch_site,
+            profile_switcher=switch_profile,
+        )
+        async with app.run_test(size=size) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, HomeScreen)
+            rows: dict[int, set[int]] = {}
+            for card in app.screen.query(".home_card"):
+                rows.setdefault(card.region.y, set()).add(card.region.height)
+            assert len(rows) > 1
+            for y, heights in rows.items():
+                assert len(heights) == 1, (y, heights)
+
+            await pilot.press("q")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
+
+
 def test_home_shell_navigates_embedded_screens_async_creators_and_cache_invalidation():
     state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
 
