@@ -20,6 +20,7 @@ from textual.screen import Screen
 from textual.widgets import Button, Checkbox, DataTable, Footer, Input, Select, Static
 
 from ofscraper.classes.table.sections.table import DataTableExtended
+from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.guard import require_tui
 from ofscraper.tui.run_config import (
     ACTION_CHOICES,
@@ -931,7 +932,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         )
 
 
-class RunBuilderApp(App[RunBuilderResult | None]):
+class RunBuilderApp(ArrowKeysApp, App[RunBuilderResult | None]):
     """Standalone Textual App hosting :class:`RunBuilderScreen`."""
 
     CSS = RUN_BUILDER_CSS

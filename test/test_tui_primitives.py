@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 from textual.app import App, ComposeResult
-from textual.widgets import Input, OptionList, Static
+from textual.containers import Horizontal
+from textual.widgets import Button, Input, OptionList, Static
 
 import ofscraper.__main__  # noqa: F401  (import order: avoids a circular import)
 import ofscraper.utils.of_env.of_env as of_env
@@ -19,6 +20,7 @@ from ofscraper.tui import (
     require_tui,
     tui_unavailable_reason,
 )
+from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.state import AUTH_ERR, AUTH_OK, AUTH_UNKNOWN, AUTH_WARN
 from ofscraper.tui.theme import SHARED_TUI_CSS
 from ofscraper.tui.widgets import (
@@ -365,5 +367,63 @@ def test_site_switch_modal_returns_site_and_scope():
             option_list.action_select()
             await pilot.pause()
             assert app.modal_result == ("fansly", "profile")
+
+    asyncio.run(_run())
+
+
+# --- Arrow-key navigation ---
+
+
+class _ArrowGridApp(ArrowKeysApp, App[None]):
+    CSS = "Horizontal { height: 3; } Button { width: 12; }"
+
+    def compose(self) -> ComposeResult:
+        with Horizontal():
+            yield Button("A", id="a")
+            yield Button("B", id="b")
+        with Horizontal():
+            yield Button("C", id="c")
+            yield Button("D", id="d")
+        yield Input(id="text")
+        yield OptionList("one", "two", id="opts")
+
+
+def test_arrow_keys_move_between_controls_by_position():
+    async def _run():
+        app = _ArrowGridApp()
+        async with app.run_test(size=(60, 20)) as pilot:
+            app.query_one("#a").focus()
+            await pilot.pause()
+            steps = [("up", "a"), ("right", "b"), ("down", "d"), ("left", "c"), ("up", "a")]
+            for key, expected in steps:
+                await pilot.press(key)
+                await pilot.pause()
+                assert app.focused.id == expected, key
+
+    asyncio.run(_run())
+
+
+def test_arrow_keys_leave_controls_that_use_them_alone():
+    async def _run():
+        app = _ArrowGridApp()
+        async with app.run_test(size=(60, 20)) as pilot:
+            text = app.query_one("#text", Input)
+            text.focus()
+            await pilot.press("x", "y", "left")
+            await pilot.pause()
+            # left moves the text box's cursor, not the focus
+            assert app.focused is text
+            assert text.cursor_position == 1
+
+            await pilot.press("down")
+            await pilot.pause()
+            opts = app.query_one("#opts", OptionList)
+            assert app.focused is opts
+            highlighted = opts.highlighted
+            await pilot.press("down")
+            await pilot.pause()
+            # down moves the list's highlight, not the focus
+            assert app.focused is opts
+            assert opts.highlighted != highlighted
 
     asyncio.run(_run())

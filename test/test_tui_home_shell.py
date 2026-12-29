@@ -151,6 +151,47 @@ def test_home_shell_opens_in_scrape_and_escape_shows_the_launcher():
     asyncio.run(_exercise())
 
 
+def test_home_launcher_arrow_keys_follow_the_card_grid_to_the_footer():
+    _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
+
+    async def _exercise():
+        app = OFScraperApp(
+            snapshot_loader=snap_loader,
+            creators_loader=creators_loader,
+            auth_loader=auth_loader,
+            site_switcher=switch_site,
+            profile_switcher=switch_profile,
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, HomeScreen)
+            app.screen.query_one("#nav_scrape").focus()
+            await pilot.pause()
+            start = app.focused.region
+
+            await pilot.press("right")
+            await pilot.pause()
+            assert app.focused.id.startswith("nav_")
+            assert app.focused.region.x > start.x and app.focused.region.y == start.y
+
+            await pilot.press("left", "down")
+            await pilot.pause()
+            assert app.focused.id.startswith("nav_")
+            assert app.focused.region.y > start.y and app.focused.region.x == start.x
+
+            for _ in range(10):
+                await pilot.press("down")
+            await pilot.pause()
+            assert app.focused.id.startswith("home_btn_")
+
+            await pilot.press("q")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
+
+
 def test_home_shell_navigates_embedded_screens_async_creators_and_cache_invalidation():
     state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
 

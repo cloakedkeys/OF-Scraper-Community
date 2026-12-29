@@ -18,6 +18,7 @@ from textual.events import Resize
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Footer, Static
 
+from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.guard import require_tui
 from ofscraper.tui.run_builder import (
     RUN_BUILDER_CSS,
@@ -159,6 +160,7 @@ class HelpModal(ModalScreen[None]):
                 "  s       Switch active site (session or profile default)\n"
                 "  p       Switch active profile\n"
                 "  r       Refresh creators list\n"
+                "  Arrows  Move between buttons and fields (Tab works too)\n"
                 "  ?       Show / hide this help dialog\n"
                 "  q       Quit OF-Scraper\n\n"
                 "Screens:\n"
@@ -578,7 +580,7 @@ class HomeScreen(Screen[ShellAction]):
             self.action_quit_shell()
 
 
-class OFScraperApp(App[ShellAction | None]):
+class OFScraperApp(ArrowKeysApp, App[ShellAction | None]):
     """Unified Textual application shell for ``ofscraper`` with no arguments."""
 
     CSS = HOME_SHELL_CSS

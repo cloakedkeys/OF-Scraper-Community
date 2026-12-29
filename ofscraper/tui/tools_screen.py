@@ -30,6 +30,7 @@ from textual.widgets import (
 )
 
 from ofscraper.classes.table.sections.table import DataTableExtended
+from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.guard import require_tui
 from ofscraper.tui.run_config import MEDIATYPE_CHOICES
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
@@ -766,7 +767,7 @@ class ToolsDiagnosticsScreen(Screen[None]):
         self.dismiss(None)
 
 
-class ToolsDiagnosticsApp(App[None]):
+class ToolsDiagnosticsApp(ArrowKeysApp, App[None]):
     """Standalone Textual App hosting :class:`ToolsDiagnosticsScreen`."""
 
     CSS = TOOLS_SCREEN_CSS

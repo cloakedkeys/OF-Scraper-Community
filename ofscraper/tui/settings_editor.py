@@ -29,6 +29,7 @@ from textual.widgets import (
     TabPane,
 )
 
+from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.guard import require_tui
 from ofscraper.tui.settings_model import (
     HASH_MODE_LABELS,
@@ -1259,7 +1260,7 @@ class SettingsEditorScreen(Screen[bool]):
         )
 
 
-class SettingsEditorApp(App[bool]):
+class SettingsEditorApp(ArrowKeysApp, App[bool]):
     """Standalone Textual App hosting :class:`SettingsEditorScreen`."""
 
     CSS = SETTINGS_EDITOR_CSS
