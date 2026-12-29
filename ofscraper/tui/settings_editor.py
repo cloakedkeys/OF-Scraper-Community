@@ -742,7 +742,7 @@ class SettingsEditorScreen(Screen[bool]):
 
     def _set_status(self, message: str, *, level: str = "info") -> None:
         widget = self.query_one("#se_status_msg", Static)
-        widget.update(message)
+        widget.update(Text(message))
         widget.set_class(level == "error", "-error")
         widget.set_class(level == "ok", "-ok")
 

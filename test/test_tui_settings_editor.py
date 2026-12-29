@@ -782,6 +782,56 @@ def test_a_crash_inside_the_app_reaches_the_log(shared_log_records):
     assert _logged_traceback(shared_log_records, "KeyError")
 
 
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ValueError("bad [/red] [unclosed"),
+        AttributeError("bad [/red] [unclosed"),
+    ],
+)
+def test_login_errors_resume_suspend_cleanly_and_escape_markup(monkeypatch, exc):
+    exit_exc_types: list[type[BaseException] | None] = []
+    resumed = False
+
+    class _RealLikeSuspend:
+        def __enter__(self) -> None:
+            return None
+
+        def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+            nonlocal resumed
+            exit_exc_types.append(exc_type)
+            if exc_type is None:
+                resumed = True
+
+    def _failing_runner() -> None:
+        raise exc
+
+    async def _exercise():
+        app = SettingsEditorApp(
+            initial_tab="tab_auth",
+            snapshot=_sample_snapshot(),
+            config_loader=_base_config,
+            config_saver=lambda _cfg: None,
+            auth_loader=_sample_auth_summary,
+            browser_login_runner=_failing_runner,
+            env={},
+        )
+        monkeypatch.setattr(SettingsEditorApp, "is_headless", property(lambda _self: False))
+        monkeypatch.setattr(app, "suspend", _RealLikeSuspend)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            await pilot.click("#se_btn_browser_login")
+            await pilot.pause()
+            assert app.is_running
+            status = app.screen.query_one("#se_status_msg", Static)
+            assert status.has_class("-error")
+            assert "bad [/red] [unclosed" in str(status.render())
+
+    asyncio.run(_exercise())
+    assert exit_exc_types == [None]
+    assert resumed is True
+
+
 # --- Review fixes: profile writes, legacy keys, failed profile actions, preview list ---
 
 
