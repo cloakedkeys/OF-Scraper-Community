@@ -11,8 +11,8 @@ no_auto_resume_option = click.option(
 
 show_download_bars_option = click.option(
     "-db",
-    "--downloadbars",
     "--download-bars",
+    "--downloadbars",
     "--download-bar",
     "downloadbars",
     help="Show individual download progress bars",
@@ -22,10 +22,10 @@ show_download_bars_option = click.option(
 
 download_sem_option = click.option(
     "-sd",
+    "--download-sem",
     "--downloadsem",
     "--downloadsems",
     "--download-sems",
-    "--download-sem",
     "--sems",
     "--sem",
     "download_sem",
