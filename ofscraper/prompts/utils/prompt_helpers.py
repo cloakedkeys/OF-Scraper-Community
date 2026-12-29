@@ -5,15 +5,14 @@ import pynumparser
 from InquirerPy.base import Choice
 
 import ofscraper.managers.manager as manager
-import ofscraper.prompts.promptConvert as promptConvert
 import ofscraper.prompts.prompt_strings as prompt_strings
+import ofscraper.prompts.promptConvert as promptConvert
 import ofscraper.prompts.utils.model_helpers as modelHelpers
 import ofscraper.utils.config.data as config_data
 import ofscraper.utils.console as console
 import ofscraper.utils.context.stdout as stdout
 import ofscraper.utils.settings as settings
 from ofscraper.prompts.promptConvert import prompt
-
 
 _SEP = "=" * 60
 _RULE = "-" * 60

@@ -340,6 +340,6 @@ async def download(c, ele, model_id, username):
             f"{get_medialog(ele)} exception {traceback.format_exc()}"
         )
         ele.download_reason = _failure_reason(E)
-        ele.download_failure = failure_group(E)
+        ele.download_failure = failure.failure_group(E)
         ele.empty_reply = isinstance(E, EmptyReply)
         return "skipped", 0
