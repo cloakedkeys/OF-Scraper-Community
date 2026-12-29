@@ -23,6 +23,7 @@ import arrow
 import ofscraper.classes.of.fields as fields
 import ofscraper.data.api.common.incomplete as incomplete
 import ofscraper.data.api.common.logs.strings as common_logs
+import ofscraper.data.api.common.media_only as media_only_scan
 import ofscraper.data.api.common.pending as pending
 import ofscraper.utils.of_env.of_env as of_env
 import ofscraper.utils.settings as settings
@@ -49,6 +50,10 @@ class Area:
     log_progress_ids: bool = False
     # log the final ids and count once the pages are merged
     log_final: bool = False
+    # optional media-only list endpoints (only used when OFSC_MEDIA_ONLY_SCAN=true
+    # and text saving is off)
+    media_endpoint: str | None = None
+    media_next_endpoint: str | None = None
 
 
 async def get_posts(m, model_id, username, c=None, post_id=None):
@@ -219,9 +224,23 @@ async def scrape_posts(
     offset=False,
 ):
     area = m.AREA
+    media_only = bool(
+        area.media_endpoint and area.media_next_endpoint and media_only_scan.enabled()
+    )
+    ep_key = area.media_endpoint if media_only else area.endpoint
+    next_ep_key = area.media_next_endpoint if media_only else area.next_endpoint
+
     required_posts = required_posts or []
     expected_missing = [p for p in required_posts]
     required_ids = {p["post_id"] for p in required_posts}
+    chunk_end_ts = (
+        max(
+            (p["timestamp"] for p in required_posts if p.get("timestamp") is not None),
+            default=None,
+        )
+        if media_only
+        else None
+    )
 
     before = arrow.get(settings.get_settings().before or arrow.now()).float_timestamp
     start_anchor = float(timestamp) if timestamp else 0
@@ -235,11 +254,11 @@ async def scrape_posts(
     try:
         while has_more:
             url = (
-                of_env.getattr(area.next_endpoint).format(
+                of_env.getattr(next_ep_key).format(
                     model_id, str(current_timestamp)
                 )
                 if current_timestamp or paged
-                else of_env.getattr(area.endpoint).format(model_id)
+                else of_env.getattr(ep_key).format(model_id)
             )
 
             log.debug(f"Fetching {area.api} API: {url}")
@@ -285,20 +304,21 @@ async def scrape_posts(
                 for ele in batch:
                     required_ids.discard(ele["id"])
 
-                ghosts_in_batch = []
-                for expected in expected_missing:
-                    if max_ts >= expected["timestamp"] >= start_anchor:
-                        ghosts_in_batch.append(expected["post_id"])
+                if not media_only:
+                    ghosts_in_batch = []
+                    for expected in expected_missing:
+                        if max_ts >= expected["timestamp"] >= start_anchor:
+                            ghosts_in_batch.append(expected["post_id"])
 
-                if ghosts_in_batch:
-                    all_ghosts_found.extend(ghosts_in_batch)
-                    expected_missing = [
-                        p
-                        for p in expected_missing
-                        if p["post_id"] not in ghosts_in_batch
-                    ]
-                    for g_id in ghosts_in_batch:
-                        required_ids.discard(g_id)
+                    if ghosts_in_batch:
+                        all_ghosts_found.extend(ghosts_in_batch)
+                        expected_missing = [
+                            p
+                            for p in expected_missing
+                            if p["post_id"] not in ghosts_in_batch
+                        ]
+                        for g_id in ghosts_in_batch:
+                            required_ids.discard(g_id)
 
                 # Boundary condition: this page reaches past the "before" date limit.
                 # Keep its in-range posts before stopping.
@@ -311,9 +331,14 @@ async def scrape_posts(
                     ]
                     break
 
-                # This chunk has found all of its cached posts. Keep the page
-                # that contained them; the next chunk only starts after its tail.
-                if not is_last_chunk and len(required_ids) == 0:
+                # This chunk has found all of its cached posts (or, in media-only
+                # mode where text-only rows are absent, reached its end timestamp).
+                # Keep the page that contained them; the next chunk only starts
+                # after its tail.
+                if not is_last_chunk and (
+                    len(required_ids) == 0
+                    or (chunk_end_ts is not None and max_ts >= chunk_end_ts)
+                ):
                     log.debug(
                         "All required gap IDs found or resolved as ghosts. Exiting early."
                     )
