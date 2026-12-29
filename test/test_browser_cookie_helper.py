@@ -165,6 +165,41 @@ def test_browser_cookie_helper_handles_extraction_error(monkeypatch, tmp_path):
     assert any("Firefox" in line for line in printed)
 
 
+def test_a_login_with_extra_browser_cookies_is_saved(monkeypatch, tmp_path):
+    # the extra cookies are a dict; the save step cleaned every value as text
+    # ('dict' object has no attribute 'strip') and nothing was saved
+    import json
+
+    import ofscraper.utils.auth.make as auth_make
+    import ofscraper.utils.auth.utils.browser_login as browser_login
+    import ofscraper.utils.logs.utils.sensitive as sensitive
+    import ofscraper.utils.profiles.data as profile_data
+
+    auth_path = tmp_path / "auth.json"
+    monkeypatch.setattr(auth_make.common_paths, "get_auth_file", lambda: auth_path)
+    monkeypatch.setattr(sensitive, "add_sensitive_pattern", lambda pat, repl: None)
+    monkeypatch.setattr(profile_data, "clear_my_info", lambda: None)
+    monkeypatch.setattr(auth_prompt.console, "get_other_console", lambda: SimpleNamespace(print=lambda *a, **k: None))
+    monkeypatch.setattr(
+        auth_prompt,
+        "browser_window_login",
+        lambda name: {
+            "sess": " sess-value\n",
+            "auth_id": "424242",
+            "auth_uid": "",
+            "user_agent": "ua",
+            "x-bc": "xbc",
+            "cookies": {"fp": "fp-value", "lang": "en"},
+        },
+    )
+
+    result = auth_make._make_auth_attempt({}, f"{browser_login.CHOICE}Edge")
+
+    saved = json.loads(auth_path.read_text(encoding="utf-8"))
+    assert saved == result
+    assert saved["sess"] == "sess-value"
+    assert saved["cookies"] == {"fp": "fp-value", "lang": "en"}
+
 
 def test_browser_choice_fills_the_saved_auth_layout(monkeypatch):
     """

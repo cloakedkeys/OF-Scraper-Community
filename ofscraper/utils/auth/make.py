@@ -58,6 +58,9 @@ def _make_auth_attempt(auth, browserSelect):
         if not auth:
             return None
     for key, item in auth.items():
+        # the extra browser cookies are a dict; auth_schema cleans those
+        if not isinstance(item, str):
+            continue
         newitem = item.strip()
         newitem = re.sub("^ +", "", newitem)
         newitem = re.sub(" +$", "", newitem)
