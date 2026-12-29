@@ -268,6 +268,26 @@ def test_run_set_beats_the_preset_for_the_same_setting(monkeypatch, tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    ("key", "kept", "dropped"),
+    [
+        ("content_filter_options.file_size_max", "size_min", "size_max"),
+        ("content_filter_options.file_size_min", "size_max", "size_min"),
+    ],
+)
+def test_run_set_replaces_one_end_of_a_preset_range_and_keeps_the_other(monkeypatch, tmp_path, key, kept, dropped):
+    config = write_presets(tmp_path, {"daily": {"size": "10MB..500MB"}})
+    _code, alone = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    _code, seen = run_preset(monkeypatch, ["daily", "--config", str(config), "--set", f"{key}=1GB"])
+
+    params = seen["params"]
+    # the --set value is used for its end, not the preset's
+    assert params[dropped] is None
+    # the preset's other end still applies
+    assert params[kept] == alone["params"][kept]
+
+
 def test_every_config_mirror_names_an_option():
     import ofscraper.utils.config.overrides as overrides
 

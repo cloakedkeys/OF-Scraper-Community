@@ -176,7 +176,21 @@ def resolve(name, presets, extra):
     # given in both the last one wins.
     replaced |= _set_mirrors(given_values.get("config_set"))
     replaced.discard("config_set")
-    kept = {key: value for key, value in preset.items() if _option(options, key).name not in replaced}
+    kept = {}
+    for key, value in preset.items():
+        param = _option(options, key)
+        if param.name in replaced:
+            continue
+        ends = getattr(param, "fills", ())
+        parts = str(value).split("..")
+        if any(end in replaced for end in ends) and len(parts) == len(ends):
+            # a --set of one end of the preset's range (file_size_max for
+            # size): the other end is kept, as its own option
+            kept.update(
+                (end, part.strip()) for end, part in zip(ends, parts, strict=True) if end not in replaced and part.strip()
+            )
+            continue
+        kept[key] = value
     return [*preset_argv(name, kept), *extra]
 
 
