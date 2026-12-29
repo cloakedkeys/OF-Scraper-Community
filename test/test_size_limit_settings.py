@@ -6,6 +6,9 @@ Only an unset value (None, the CLI default) should fall back.
 """
 
 import pytest
+from hypothesis import given
+from hypothesis import settings as hypothesis_settings
+from hypothesis import strategies as st
 
 import ofscraper.utils.args.accessors.read as read_args
 import ofscraper.utils.config.data as config_data
@@ -71,3 +74,49 @@ def test_a_range_the_wrong_way_round_is_still_refused():
 
     with pytest.raises(click.BadParameter, match="2kb is bigger than 1kb"):
         program.main(args=["--size", "2kb..1kb"], standalone_mode=False)
+
+
+@pytest.mark.parametrize("value, seconds", [
+    ("90", 90),
+    ("30s", 30),
+    ("10m", 600),
+    ("1h30m", 5400),
+    ("1h 2m 3s", 3723),
+    ("2 minutes", 120),
+    ("1.5m", 90),
+])
+def test_length_takes_seconds_or_a_duration(value, seconds):
+    from ofscraper.utils.args.parse.commands.main import program
+
+    params, _ = program.main(args=["--length-max", value], standalone_mode=False)
+    assert params["length_max"] == seconds
+
+
+def test_length_range_takes_durations():
+    from ofscraper.utils.args.parse.commands.main import program
+
+    params, _ = program.main(args=["--length", "30s..10m"], standalone_mode=False)
+    assert (params["length_min"], params["length_max"]) == (30, 600)
+
+
+@pytest.mark.parametrize("value", ["-5", "ten", "5x", "1.2s", ""])
+def test_length_refuses_what_isnt_a_duration(value):
+    import click
+
+    from ofscraper.utils.args.parse.commands.main import program
+
+    with pytest.raises(click.BadParameter):
+        program.main(args=["--length-min", value], standalone_mode=False)
+
+
+@given(hours=st.integers(0, 99), minutes=st.integers(0, 59), seconds=st.integers(0, 59))
+@hypothesis_settings(max_examples=40, deadline=None)
+def test_a_duration_is_its_seconds(hours, minutes, seconds):
+    from ofscraper.utils.args.types.duration import DurationType
+
+    text = f"{hours}h{minutes}m{seconds}s"
+    assert DurationType().convert(text, None, None) == hours * 3600 + minutes * 60 + seconds
+    # the same as the number of seconds, and a bool is neither
+    assert DurationType().convert(str(hours * 3600 + minutes * 60 + seconds), None, None) == DurationType().convert(
+        text, None, None
+    )
