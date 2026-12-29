@@ -75,6 +75,8 @@ Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Th
 
 The run reads `auth.json` and `config.json` from the profile. It writes media under `save_location` and rows to each creator's `user_data.db`.
 
+`ofscraper run NAME [OPTIONS]` runs the main program with the options of a preset in `config.json` (`presets`), then `OPTIONS`, which replace the preset's value for each option they give. `ofscraper run --list [--config PATH]` prints the presets. An unknown preset or key stops before the start, naming it (`ofscraper/commands/run.py`).
+
 ### `manual`
 
 **Options:** 55 · **`--help` summary:** Manually download media by providing a list of URLs or IDs

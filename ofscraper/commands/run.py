@@ -1,0 +1,175 @@
+"""``ofscraper run NAME [OPTIONS]``: a run with a preset from config.json.
+
+A preset under ``presets`` in config.json names options of the main program,
+e.g. ``{"daily": {"actions": ["download"], "posts": ["timeline"]}}``. It is
+turned into the command line those options make, followed by OPTIONS, and
+the run starts as usual from that command line, so every check of the options
+still applies. An option in OPTIONS replaces the preset's value for it.
+"""
+
+import json
+import sys
+
+import click
+
+import ofscraper.utils.config.data as config_data
+import ofscraper.utils.config.file as config_file
+import ofscraper.utils.encoding as encoding
+import ofscraper.utils.paths.common as common_paths
+
+USAGE = """usage: ofscraper run NAME [OPTIONS]
+       ofscraper run --list [--config PATH]
+
+Runs ofscraper with the options of the preset NAME, from "presets" in
+config.json. OPTIONS are any of ofscraper's own and win over the preset's."""
+
+USAGE_ERROR = 2
+
+
+class PresetError(ValueError):
+    pass
+
+
+def _program():
+    from ofscraper.utils.args.parse.commands.main import program
+
+    return program
+
+
+def _options():
+    """{key: option} for the main program: a key is the option's name in the
+    args (block_ads) or one of its long names without the dashes, with _ for
+    - (mediatype)."""
+    out = {}
+    for param in _program().params:
+        if not isinstance(param, click.Option):
+            continue
+        for opt in param.opts:
+            if opt.startswith("--"):
+                out.setdefault(opt[2:].replace("-", "_"), param)
+        out[param.name] = param
+    return out
+
+
+def _long(opts):
+    longs = [o for o in opts if o.startswith("--")]
+    return (longs or opts)[0]
+
+
+def _value_tokens(opt, value):
+    value = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+    return [f"{opt}={value}"] if opt.startswith("--") else [opt, value]
+
+
+def _tokens(name, key, param, value):
+    """the command-line words that give param value"""
+    where = f'preset "{name}": "{key}"'
+    if value is None:
+        return []
+    if param.is_flag and not param.count:
+        if not isinstance(value, bool):
+            raise PresetError(f"{where} is a flag: give true or false")
+        if value:
+            return [_long(param.opts)]
+        return [_long(param.secondary_opts)] if param.secondary_opts else []
+    if param.count:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise PresetError(f"{where} is a count: give a whole number")
+        return [_long(param.opts)] * value
+    opt = _long(param.opts)
+    if param.multiple:
+        items = value if isinstance(value, list) else [value]
+        return [token for item in items for token in _value_tokens(opt, item)]
+    if isinstance(value, list):
+        raise PresetError(f"{where} takes one value, not a list")
+    return _value_tokens(opt, value)
+
+
+def preset_argv(name, preset):
+    """the command line preset NAME makes. Raises PresetError for a key that
+    isn't an option, or a value the option can't take."""
+    options = _options()
+    argv = []
+    for key, value in preset.items():
+        param = options.get(key)
+        if param is None:
+            raise PresetError(
+                f'preset "{name}": "{key}" isn\'t an option of ofscraper. Keys are'
+                " option names with _ for -, without the dashes: block_ads for"
+                " --block-ads (ofscraper --help lists them)"
+            )
+        argv.extend(_tokens(name, key, param, value))
+    return argv
+
+
+def _given(argv):
+    """{option name: value} for the options argv gives, as the main program
+    reads them, or {} when it can't read them (the run then says why)"""
+    program = _program()
+    ctx = click.Context(program, resilient_parsing=True)
+    try:
+        opts, _args, _order = program.make_parser(ctx).parse_args(list(argv))
+    except click.ClickException:
+        return {}
+    return opts
+
+
+def resolve(name, presets, extra):
+    """the command line for ``run NAME EXTRA``: the preset's options that
+    EXTRA doesn't give, then EXTRA"""
+    if name not in presets:
+        there = ", ".join(sorted(presets)) or "none"
+        raise PresetError(f'no preset named "{name}" in config.json (presets: {there})')
+    preset = presets[name]
+    preset_argv(name, preset)  # every key is checked, also the ones replaced
+    given, options = _given(extra), _options()
+    kept = {key: value for key, value in preset.items() if options[key].name not in given}
+    return [*preset_argv(name, kept), *extra]
+
+
+def load_presets(config_arg=None):
+    """the presets in the config.json --config config_arg names; {} when
+    there's no such file"""
+    path = common_paths.config_path_for(config_arg)
+    if not path.is_file():
+        return {}
+    config = config_file.unwrap(config_file.json_loads(encoding.read_text_file(path)))
+    return config_data.get_presets(config=config)
+
+
+def _list(presets):
+    if not presets:
+        print('No presets. Add them under "presets" in config.json.')
+        return
+    for name in sorted(presets):
+        try:
+            line = " ".join(preset_argv(name, presets[name]))
+        except PresetError as e:
+            line = f"(can't be run: {e})"
+        print(f"{name}: {line}")
+
+
+def main(argv, start):
+    """``ofscraper run`` with argv (what follows ``run``). start() runs the
+    scraper from sys.argv. Returns an exit code, or what start returns."""
+    argv = list(argv)
+    if not argv or argv[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0 if argv else USAGE_ERROR
+    name, extra = argv[0], argv[1:]
+    try:
+        presets = load_presets(_given(extra).get("config"))
+        if name == "--list":
+            _list(presets)
+            return 0
+        resolved = resolve(name, presets, extra)
+    except (PresetError, OSError, ValueError) as e:
+        print(f"ofscraper run: {e}", file=sys.stderr)
+        return USAGE_ERROR
+    saved = sys.argv
+    # the run, and the processes it starts, read their options from sys.argv
+    sys.argv = [saved[0], *resolved]
+    try:
+        return start()
+    finally:
+        sys.argv = saved

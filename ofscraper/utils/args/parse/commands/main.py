@@ -9,7 +9,10 @@ from ofscraper.utils.args.parse.group_bundles.main import main_program_args
 
 @click.group(
     help="OF-Scraper Options",
-    epilog=tools.help_section(),
+    epilog=tools.help_section()
+    + "\n\n\b\nPresets (\"presets\" in config.json):\n"
+    "  ofscraper run NAME [OPTIONS]   Run with a preset's options; OPTIONS win\n"
+    "  ofscraper run --list           List the presets",
     context_settings=dict(help_option_names=["-h", "--help"]),
     invoke_without_command=True,
     show_constraints=True,

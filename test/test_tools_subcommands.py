@@ -1,5 +1,6 @@
 """Tests for running offline tools as ``ofscraper <tool>``."""
 
+import json
 import os
 import pathlib
 import subprocess
@@ -87,3 +88,105 @@ def test_main_help_lists_offline_tools():
     assert "Offline tools" in main_cmd.program.epilog
     for name in tools.TOOLS:
         assert name in main_cmd.program.epilog
+
+
+# --- ofscraper run <preset> -------------------------------------------------
+
+DAILY = {
+    "actions": ["download"],
+    "posts": ["timeline", "messages"],
+    "mediatype": ["videos", "images"],
+    "block_ads": True,
+    "nfo": True,
+    "mass_msg": True,
+}
+
+
+def write_presets(tmp_path, presets):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"presets": presets}), encoding="utf-8")
+    return path
+
+
+def run_preset(monkeypatch, argv):
+    """ofscraper run ARGV; the normal start is replaced by a parse of the
+    command line it is given, as the start makes it"""
+    seen = {}
+
+    def fake_load():
+        seen["argv"] = list(sys.argv[1:])
+        params, _name = main_cmd.program(
+            standalone_mode=False, prog_name="OF-Scraper", args=sys.argv[1:]
+        )
+        seen["params"] = params
+
+    monkeypatch.setattr(entrypoint.load, "main", fake_load)
+    saved_argv = list(sys.argv)
+    code = entrypoint.main(["run", *argv])
+    assert sys.argv == saved_argv
+    return code, seen
+
+
+def test_run_preset_gives_the_run_its_options(monkeypatch, tmp_path):
+    config = write_presets(tmp_path, {"daily": DAILY})
+
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config), "-u", "a_creator"])
+
+    assert code is None
+    params = seen["params"]
+    assert params["actions"] == ["download"]
+    assert sorted(params["posts"]) == ["Messages", "Timeline"]
+    assert sorted(params["mediatypes"]) == ["Images", "Videos"]
+    assert params["block_ads"] is True
+    assert params["nfo"] is True
+    assert params["mass_msg"] is True
+    assert params["usernames"] == ["a_creator"]
+    assert params["config"] == str(config)
+
+
+def test_run_options_after_the_preset_win(monkeypatch, tmp_path):
+    config = write_presets(tmp_path, {"daily": DAILY})
+
+    _code, seen = run_preset(
+        monkeypatch,
+        ["daily", "--config", str(config), "-o", "archived", "--mass-skip", "--dry-run"],
+    )
+
+    params = seen["params"]
+    assert params["posts"] == ["Archived"]
+    assert params["mass_msg"] is False
+    assert params["dry_run"] is True
+    assert sorted(params["mediatypes"]) == ["Images", "Videos"]
+
+
+def test_run_unknown_preset_names_the_ones_there_are(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": DAILY, "weekly": {"nfo": True}})
+
+    code, seen = run_preset(monkeypatch, ["dialy", "--config", str(config)])
+
+    assert code == 2
+    assert seen == {}
+    err = capsys.readouterr().err
+    assert "dialy" in err and "daily" in err and "weekly" in err
+
+
+def test_run_unknown_key_in_a_preset_is_named(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": {"posts": ["timeline"], "post_areas": ["x"]}})
+
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    assert code == 2
+    assert seen == {}
+    err = capsys.readouterr().err
+    assert "post_areas" in err and "daily" in err
+
+
+def test_run_list_prints_the_presets(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": DAILY, "weekly": {"nfo": True}})
+
+    code, seen = run_preset(monkeypatch, ["--list", "--config", str(config)])
+
+    assert code == 0
+    assert seen == {}
+    out = capsys.readouterr().out
+    assert "daily" in out and "weekly" in out and "--block-ads" in out
