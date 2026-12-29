@@ -762,7 +762,7 @@ async def _download(run, produce):
     stop request ended it."""
     stopped = False
     count = get_max_workers()
-    log.debug(f"Downloading up to {count} {'file' if count == 1 else 'files'} at a time")
+    log.info(f"Downloading up to {count} {'file' if count == 1 else 'files'} at a time")
     common_globals.mainProcessVariableInit()
     refresh.fansly_refresher.reset()
     with progress_utils.setup_live("download"):

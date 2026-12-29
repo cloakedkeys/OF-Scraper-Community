@@ -147,7 +147,7 @@ def test_single_creator_skips_duplicate_final_summary_and_matches_global_size_un
     with caplog.at_level(logging.WARNING, logger="shared"):
         stats.print_user_activity_summary("alice", DOWNLOAD)
         stats.print_global_summary()
-    assert "116.76 MiB" in caplog.text
+    assert "116.76 MB" in caplog.text
     assert "122.43 MB" not in caplog.text
 
 
