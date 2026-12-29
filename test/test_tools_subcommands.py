@@ -426,19 +426,16 @@ def test_run_preset_keys_may_use_dashes(monkeypatch, tmp_path):
     assert seen["params"]["mass_msg"] is False
 
 
-def test_run_warns_about_a_flag_a_preset_cant_turn_off(monkeypatch, tmp_path, capsys):
-    config = write_presets(tmp_path, {"daily": {"nfo": False, "mass_msg": False}})
+def test_run_turns_off_a_flag_config_json_turns_on(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": {"nfo": False, "block_ads": False, "mass_msg": False}})
 
     code, seen = run_preset(monkeypatch, ["daily", "--config", str(config)])
 
     assert code is None
-    assert seen["params"]["nfo"] is False
-    err = capsys.readouterr().err
-    assert '"nfo": false can\'t turn this flag off' in err
-    assert "mass_msg" not in err  # --mass-skip turns it off
-
-    assert run_preset(monkeypatch, ["--list", "--config", str(config)])[0] == 0
-    assert 'warning: preset "daily": "nfo": false can\'t turn this flag off' in capsys.readouterr().out
+    # false gives --no-nfo and --no-block-ads, which beat config.json
+    assert seen["params"]["nfo"] is False and seen["params"]["block_ads"] is False
+    assert "--no-nfo" in seen["argv"] and "--no-block-ads" in seen["argv"]
+    assert "warning" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

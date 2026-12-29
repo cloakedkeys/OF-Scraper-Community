@@ -68,18 +68,6 @@ def _groups():
     return groups
 
 
-def warnings(name, preset):
-    """a line for each key the preset can't apply: false for a flag that
-    has no --no-... side, which leaves it to config.json"""
-    options = _options()
-    out = []
-    for key, value in preset.items():
-        param = _option(options, key)
-        if value is False and param is not None and param.is_flag and not param.secondary_opts:
-            out.append(f'preset "{name}": "{key}": false can\'t turn this flag off; config.json decides')
-    return out
-
-
 def _long(opts):
     longs = [o for o in opts if o.startswith("--")]
     return (longs or opts)[0]
@@ -214,8 +202,6 @@ def _list(presets):
         except PresetError as e:
             line = f"(can't be run: {e})"
         print(f"{name}: {line}")
-        for warning in warnings(name, presets[name]):
-            print(f"  warning: {warning}")
 
 
 def main(argv, start):
@@ -235,8 +221,6 @@ def main(argv, start):
     except (PresetError, OSError, ValueError) as e:
         print(f"ofscraper run: {e}", file=sys.stderr)
         return USAGE_ERROR
-    for warning in warnings(name, presets[name]):
-        print(f"ofscraper run: warning: {warning}", file=sys.stderr)
     saved = sys.argv
     # the run, and the processes it starts, read their options from sys.argv
     sys.argv = [saved[0], *resolved]
