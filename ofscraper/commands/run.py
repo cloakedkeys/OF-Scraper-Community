@@ -148,6 +148,17 @@ def _given(argv):
     return opts
 
 
+def _set_mirrors(values):
+    """the names of the options that set what the --set values set"""
+    import ofscraper.utils.config.overrides as overrides
+
+    out = set()
+    for text in values or ():
+        path = overrides.known_path(str(text).partition("=")[0].strip(), overrides.MIRRORS)
+        out.update(overrides.MIRRORS.get(path, ()))
+    return out
+
+
 def resolve(name, presets, extra):
     """the command line for ``run NAME EXTRA``: the preset's options that
     EXTRA doesn't give, then EXTRA. A range option and the pair it fills
@@ -157,8 +168,14 @@ def resolve(name, presets, extra):
         raise PresetError(f'no preset named "{name}" in config.json (presets: {there})')
     preset = presets[name]
     preset_argv(name, preset)  # every key is checked, also the ones replaced
-    given, options, groups = set(_given(extra)), _options(), _groups()
+    given_values = _given(extra)
+    given, options, groups = set(given_values), _options(), _groups()
     replaced = given.union(*(groups.get(n, ()) for n in given))
+    # --set in EXTRA also replaces the preset's option for the same setting.
+    # The preset's own --set values are kept, before EXTRA's, so for a key
+    # given in both the last one wins.
+    replaced |= _set_mirrors(given_values.get("config_set"))
+    replaced.discard("config_set")
     kept = {key: value for key, value in preset.items() if _option(options, key).name not in replaced}
     return [*preset_argv(name, kept), *extra]
 
