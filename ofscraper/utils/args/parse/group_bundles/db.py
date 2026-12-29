@@ -2,6 +2,7 @@ import pathlib
 
 import cloup as click
 
+import ofscraper.commands.tools as tools
 from ofscraper.utils.args.parse.arguments.metadata_filters import (
     check_media_id_filter_option,
     check_post_id_filter_option,
@@ -31,11 +32,13 @@ from ofscraper.utils.args.parse.groups.logging import logging_options
 from ofscraper.utils.args.parse.groups.media_filter import (
     length_max,
     length_min,
+    length_range_option,
     max_media_count_option,
     max_size_option,
     media_filter_options_desc,
     media_type_option,
     min_size_option,
+    size_range_option,
 )
 from ofscraper.utils.args.parse.groups.program import program_options
 from ofscraper.utils.args.parse.groups.user_list import userlist_options
@@ -48,6 +51,7 @@ def db_args(func):
         "db",
         help="Print information from the database",
         short_help="Print information from the database",
+        epilog=tools.db_help_section(),
         show_constraints=True,
     )
     @click.option(
@@ -88,8 +92,10 @@ def db_args(func):
     @click.option_group(
         media_filter_options_desc,
         media_type_option,
+        size_range_option,
         min_size_option,
         max_size_option,
+        length_range_option,
         length_min,
         length_max,
         lock_option,

@@ -37,15 +37,15 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 
 | Command | Summary |
 |---|---|
-| [Main program (no command)](#main-program-no-command) (119 options) | OF-Scraper Options |
-| [`manual`](#manual) (55 options) | Manually download media by providing a list of URLs or IDs |
+| [Main program (no command)](#main-program-no-command) (123 options) | OF-Scraper Options |
+| [`manual`](#manual) (58 options) | Manually download media by providing a list of URLs or IDs |
 | [`check`](#check) (0 options) | Open a media table for posts, messages, stories or paid content |
-| [`msg_check`](#msg_check) (54 options) | Produces a media table from messages with filterable entries and quick downloads |
-| [`story_check`](#story_check) (52 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
-| [`paid_check`](#paid_check) (54 options) | Produces a media table from purchases with filterable entries and quick downloads |
-| [`post_check`](#post_check) (56 options) | Produces a media table from posts with filterable entries and quick downloads |
-| [`metadata`](#metadata) (88 options) | Modify metadata or db files |
-| [`db`](#db) (62 options) | Print information from the database |
+| [`msg_check`](#msg_check) (56 options) | Produces a media table from messages with filterable entries and quick downloads |
+| [`story_check`](#story_check) (54 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
+| [`paid_check`](#paid_check) (56 options) | Produces a media table from purchases with filterable entries and quick downloads |
+| [`post_check`](#post_check) (58 options) | Produces a media table from posts with filterable entries and quick downloads |
+| [`metadata`](#metadata) (91 options) | Modify metadata or db files |
+| [`db`](#db) (64 options) | Print information from the database |
 | [`live_tui`](#live_tui) (58 options) | Interactive TUI dashboard for monitoring and recording livestreams |
 | [`creator_names`](#creator_names-separate-entry-point) (argparse) | List and record the usernames each creator account has had. |
 | [`doctor`](#doctor-separate-entry-point) (argparse) | Check the setup without running a scrape. |
@@ -58,6 +58,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 | [`rename_to_format`](#rename_to_format-separate-entry-point) (argparse) | Rename a creator's downloaded files to the current file_format and dir_format, offline. |
 | [`stash_sync`](#stash_sync-separate-entry-point) (argparse) | Sync downloaded media metadata from OF-Scraper databases into Stash. |
 | [`verify`](#verify-separate-entry-point) (argparse) | Check downloaded files against the database, offline. |
+| [`run`](#main-program-no-command) (main program options) | Run the main program with a preset's options from `config.json` (`presets`) |
 
 ## Commands
 
@@ -65,7 +66,7 @@ Run `OF-Scraper [OPTIONS] [COMMAND] [COMMAND OPTIONS]`.
 
 ### Main program (no command)
 
-**Options:** 119 · **`--help` summary:** OF-Scraper Options
+**Options:** 123 · **`--help` summary:** OF-Scraper Options
 
 Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Then `Manager.pick()` calls `commands/scraper/scraper.main()`, which cleans temp files and the database and checks the CDM. After that, the run goes one of these ways:
 
@@ -76,9 +77,11 @@ Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Th
 
 The run reads `auth.json` and `config.json` from the profile. It writes media under `save_location` and rows to each creator's `user_data.db`.
 
+`ofscraper run NAME [OPTIONS]` runs the main program with the options of a preset in `config.json` (`presets`), then `OPTIONS`, which replace the preset's value for each option they give. `ofscraper run --list [--config PATH]` prints the presets. `--config` may also come before `run` (`ofscraper --config PATH run NAME`). An unknown preset or key stops before the start, naming it (`ofscraper/commands/run.py`).
+
 ### `manual`
 
-**Options:** 55 · **`--help` summary:** Manually download media by providing a list of URLs or IDs
+**Options:** 58 · **`--help` summary:** Manually download media by providing a list of URLs or IDs
 
 `ofscraper manual -u URL...` or `-f FILE` (one is required). Downloads specific posts, given as OnlyFans URLs (post, chat message, story, highlight) or bare post ids. A bare id is looked up on the timeline, then in that creator's purchases. On a Fansly run it takes Fansly post links (`fansly.com/post/<id>`) or bare post ids instead, and conversation links (`fansly.com/messages/<conversation>`: every message of that conversation within `--after`/`--before`, after the usual media filters) or the `fansly.com/messages/<conversation>/<message>` links earlier versions saved for one message (only that message). Without `--site`, the links decide the site for that download: all `onlyfans.com` links run on OnlyFans, all `fansly.com` links on Fansly, whatever the profile's `site.json` says (it isn't changed); bare ids name no site: given with links, they follow the links' site (so they are looked up there), else the profile's; links for both sites stop the run before the auth check with exit code 2, to be run separately or with `--site`. With `--site`, links for the other site are skipped with a warning, and when every link is for the other site the run stops with exit code 2. It forces `force_all`, so existing files are downloaded again. `--mediatype`, `--length-min` and `--length-max` on the command line leave out a link's other media; their defaults in `config.json` don't. It writes posts and media to the creator's `user_data.db` and media under `save_location`, then runs the after-download script.
 
@@ -90,31 +93,31 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `msg_check`
 
-**Options:** 54 · **`--help` summary:** Gathers information on media content from messages. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
+**Options:** 56 · **`--help` summary:** Gathers information on media content from messages. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
 
 `ofscraper msg_check -u ITEM...` or `-f FILE`. Each item is a creator username, a model id, or a chat URL (`onlyfans.com/my/chats/chat/<id>` or `onlyfans.com/my/chats/<id>/?id=<message id>`), whose number is taken as the model id. Any other item is skipped with a warning. It fetches the creator's messages and purchases, writes them to `user_data.db`, and opens an interactive table of the media. Unlocked rows in the table can be queued for download, and a background thread downloads them. The messages and purchases come from the check cache unless you pass `--force`. The cache expires after 3 days. `ofscraper check messages` runs the same command with the same options. `msg_check` still works but is hidden from the command list.
 
 ### `story_check`
 
-**Options:** 52 · **`--help` summary:** Gathers information on media content from stories and highlights. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
+**Options:** 54 · **`--help` summary:** Gathers information on media content from stories and highlights. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
 
 `ofscraper story_check -u USERNAME...` (or `-f`). Fetches the creators' stories and highlights from the API, without the check cache. It writes them to `user_data.db` and opens the same downloadable media table. `ofscraper check stories` runs the same command with the same options. `story_check` still works but is hidden from the command list.
 
 ### `paid_check`
 
-**Options:** 54 · **`--help` summary:** Gathers information on media content from purchases. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
+**Options:** 56 · **`--help` summary:** Gathers information on media content from purchases. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
 
 `ofscraper paid_check -u USERNAME_OR_ID...` (or `-f`). Fetches each creator's purchased content, writes it to `user_data.db` and opens the media table. The content comes from the check cache unless you pass `--force`. A deleted creator, named `DELETED_MODEL_PLACEHOLDER`, is read from all purchases. `ofscraper check paid` runs the same command with the same options. `paid_check` still works but is hidden from the command list.
 
 ### `post_check`
 
-**Options:** 56 · **`--help` summary:** Gathers information on media content from posts. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
+**Options:** 58 · **`--help` summary:** Gathers information on media content from posts. It presents this data in a table format with filtering options for focused searches. Allows unlocked media entries to be directly downloaded through the table.
 
 `ofscraper post_check -u URL_OR_USERNAME...` or `-f FILE`. Takes `onlyfans.com/<username>` URLs or bare usernames. It fetches the areas in `--check-area` (default Timeline, Pinned, Archived and Streams; Labels is also available), writes them to `user_data.db` and opens the media table. The areas come from the check cache unless you pass `--force`. All check commands set `force_all` and `after=0`. `ofscraper check posts` runs the same command with the same options. `post_check` still works but is hidden from the command list.
 
 ### `metadata`
 
-**Options:** 88 · **`--help` summary:** Uses API to modify db files without the need for downloading
+**Options:** 91 · **`--help` summary:** Uses API to modify db files without the need for downloading
 
 `ofscraper metadata --metadata check|update|complete`, with the usual user and area options (`--scrape-paid` takes a mode too). It uses the API to update the creators' `user_data.db` without downloading. The modes differ as follows:
 
@@ -126,9 +129,9 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `db`
 
-**Options:** 62 · **`--help` summary:** Print information from the database
+**Options:** 64 · **`--help` summary:** Print information from the database
 
-`ofscraper db`, with user selection, area (`-o`) and media filters (type, size, length, downloaded, locked, preview, protected, post and media ids, dates), sorting and a hard limit. `--post-id` and `--media-id` take one id, or several separated by commas or spaces. An id is decimal digits, from any script. A value with no id in it, or with anything else (such as `²` or `-4`), is a usage error. It reads media rows from each selected creator's `user_data.db` and prints them as a table. `-ep`/`--export PATH` also writes a `.csv`. It makes no API calls for the media itself. With several creators, every selected creator's rows go into the one CSV. `--unmark-permanent-skips` narrows the rows to the permanent `skip_download_script` skips and sets them back to not downloaded after printing them.
+`ofscraper db`, with user selection, area (`-o`) and media filters (type, size, length, downloaded, locked, preview, protected, post and media ids, dates), sorting and a hard limit. `--post-id` and `--media-id` take one id, or several separated by commas or spaces. An id is decimal digits, from any script. A value with no id in it, or with anything else (such as `²` or `-4`), is a usage error. It reads media rows from each selected creator's `user_data.db` and prints them as a table. `-ep`/`--export PATH` also writes a `.csv`. It makes no API calls for the media itself. With several creators, every selected creator's rows go into the one CSV. `--unmark-permanent-skips` narrows the rows to the permanent `skip_download_script` skips and sets them back to not downloaded after printing them. The offline database tools also run under it, as `ofscraper db verify`, `import-ofdl`, `move`, `rename`, `recover-collisions`, `creator-names`, `postgres-import`, `postgres-export` and `stash-sync` (`DB_TOOLS` in `ofscraper/commands/tools.py`). A tool name only counts as the first word after `db`, so option values such as `-u verify` still go to the query.
 
 ### `live_tui`
 
@@ -138,7 +141,7 @@ The run reads `auth.json` and `config.json` from the profile. It writes media un
 
 ### `creator_names` (separate entry point)
 
-`ofscraper creator_names [--all | --find NAME | --add MODEL_ID NAME [--seen DATE] [--force] | --csv FILE] [--data-dir DIR | --postgres [--site SITE]]` (or `python -m ofscraper.commands.creator_names`, or `python scripts/creator_names.py`). Offline tool using argparse. Lists the usernames each creator account has had from the `profiles` table of every `<data-dir>/<model_id>/user_data.db` (default: the main profile's `.data` folder), along with first-seen and last-seen dates and the folder name a deleted account would use. `--add` appends a name, and `--seen` sets its date (`2024-03-01` or `2024-03-01T09:30:00+00:00`; UTC unless an offset is given, at most one day ahead, and not allowed for the deleted-account placeholder). `--add` refuses a name or date that would change a deleted account's folder name unless `--force` is given. `--force` doesn't pick that name directly: a name becomes the deleted-account folder name only when its `--seen` date is newer than every other name's last-seen date. File mode reads OnlyFans databases only.
+`ofscraper creator_names [--all | --find NAME | --add MODEL_ID NAME [--seen DATE] [--force] | --csv FILE] [--data-dir DIR | --postgres [--site SITE]]` (or `ofscraper db creator-names`, or `python -m ofscraper.commands.creator_names`, or `python scripts/creator_names.py`). Offline tool using argparse. Lists the usernames each creator account has had from the `profiles` table of every `<data-dir>/<model_id>/user_data.db` (default: the main profile's `.data` folder), along with first-seen and last-seen dates and the folder name a deleted account would use. `--add` appends a name, and `--seen` sets its date (`2024-03-01` or `2024-03-01T09:30:00+00:00`; UTC unless an offset is given, at most one day ahead, and not allowed for the deleted-account placeholder). `--add` refuses a name or date that would change a deleted account's folder name unless `--force` is given. `--force` doesn't pick that name directly: a name becomes the deleted-account folder name only when its `--seen` date is newer than every other name's last-seen date. File mode reads OnlyFans databases only.
 
 With `--postgres [--site onlyfans|fansly]` (default `onlyfans`, without `--data-dir`), lists and adds names in that site's `profiles` table in the PostgreSQL database named by `OFSC_DATABASE_URL` in the current environment (see `POSTGRESQL.md`), with the same listing, CSV output, folder-name rules and refusals. `--add` writes one row (`user_id` is the creator's ID) and its dates in one transaction, kept only if nothing is refused. Requires the PostgreSQL driver.
 
@@ -182,7 +185,7 @@ Run `ofscraper health [STATUS_FILE] [--max-quiet MINUTES]` (or `python -m ofscra
 
 ### `import_ofdl` (separate entry point)
 
-`ofscraper import_ofdl FOLDER [--apply] [--data-dir DIR] [--id USERNAME ID] [--path-map RECORDED=HERE]` (or `python -m ofscraper.commands.import_ofdl`). Offline tool using argparse (see `IMPORTING_OFDL.md`). Reads every `<username>/Metadata/user_data.db` in OF-DL's folder and adds its rows (`medias`, `posts`, `messages`, `stories`, `others`, `products`, and `profiles` for a new creator) to the scraper's `<data-dir>/<model_id>/user_data.db`, making that file if the creator has none. OF-DL's files are only read. Without `--apply`, prints a JSON report and changes nothing.
+`ofscraper import_ofdl FOLDER [--apply] [--data-dir DIR] [--id USERNAME ID] [--path-map RECORDED=HERE]` (or `ofscraper db import-ofdl`, or `python -m ofscraper.commands.import_ofdl`). Offline tool using argparse (see `IMPORTING_OFDL.md`). Reads every `<username>/Metadata/user_data.db` in OF-DL's folder and adds its rows (`medias`, `posts`, `messages`, `stories`, `others`, `products`, and `profiles` for a new creator) to the scraper's `<data-dir>/<model_id>/user_data.db`, making that file if the creator has none. OF-DL's files are only read. Without `--apply`, prints a JSON report and changes nothing.
 
 - **Creators:** matched by account ID, from OF-DL's `users.db` and the database's own `profiles`, or `--id`. One with no ID, or with two that disagree, is listed under `skipped`.
 - **Downloaded:** a media is marked downloaded only when its file is on disk with the recorded name and size, and the file isn't recorded for another media. Its place is recorded as it is; `rename_to_format` moves the files into the scraper's layout. Media the scraper has already downloaded keep their record.
@@ -200,7 +203,7 @@ Run `ofscraper import_ofdl FOLDER [OPTIONS]` (or `python -m ofscraper.commands.i
 
 ### `move_creator_files` (separate entry point)
 
-`ofscraper move_creator_files (DB | --postgres --creator NAME [--site SITE]) [--apply] [--to NAME] [--path-root DIR]` (or `python -m ofscraper.commands.move_creator_files`). Offline tool using argparse (see `MOVING_FILES.md`). Works offline on one creator's `user_data.db`: moves files recorded under another of the creator's names to the folder of their current name, and updates `directory` in their `medias` rows to match. Uses only recorded paths, never the scraper's settings. Without `--apply`, prints a JSON report and changes nothing.
+`ofscraper move_creator_files (DB | --postgres --creator NAME [--site SITE]) [--apply] [--to NAME] [--path-root DIR]` (or `ofscraper db move`, or `python -m ofscraper.commands.move_creator_files`). Offline tool using argparse (see `MOVING_FILES.md`). Works offline on one creator's `user_data.db`: moves files recorded under another of the creator's names to the folder of their current name, and updates `directory` in their `medias` rows to match. Uses only recorded paths, never the scraper's settings. Without `--apply`, prints a JSON report and changes nothing.
 
 - **Target name:** uses the most recently seen name (`profiles.last_seen_at`). If no names have dates and there is more than one, asks for `--to NAME`, which must be a name recorded in the database.
 - **What is moved:** a recorded folder with exactly one path segment matching another of the creator's names (in lower case, as the scraper writes it), followed by one or two of the scraper's own folders (`Posts`, `Images`). Paths where the name is followed by anything else (such as a folder above the library with the same name), or where `{first_letter}` above it would change, are skipped and listed. Only that segment changes; the rest of the path and the file name stay the same.
@@ -220,7 +223,7 @@ Run `ofscraper move_creator_files (DATABASE | --postgres --creator NAME) [OPTION
 
 ### `postgres_export` (separate entry point)
 
-`ofscraper postgres_export FOLDER [--apply] [--site SITE]` (or `python -m ofscraper.commands.postgres_export`). Offline tool using argparse (see `POSTGRESQL.md`). The reverse of `postgres_import`: exports rows from the PostgreSQL database named by `OFSC_DATABASE_URL` back to per-creator SQLite files at `FOLDER/<model_id>/user_data.db` (the default `metadata` layout under a profile's `.data` folder). Reads PostgreSQL in one read-only transaction. Without `--apply`, reports which files would be written. Never modifies an existing `user_data.db`: that creator is skipped and listed, so you can export them to another `FOLDER`. Each file is created with the standard new-database builder (with current tables and all upgrade flags), written to a `.partial` file first, verified by reading it back like `postgres_import`, and only then renamed. `--site` picks the site when PostgreSQL holds rows for more than one.
+`ofscraper postgres_export FOLDER [--apply] [--site SITE]` (or `ofscraper db postgres-export`, or `python -m ofscraper.commands.postgres_export`). Offline tool using argparse (see `POSTGRESQL.md`). The reverse of `postgres_import`: exports rows from the PostgreSQL database named by `OFSC_DATABASE_URL` back to per-creator SQLite files at `FOLDER/<model_id>/user_data.db` (the default `metadata` layout under a profile's `.data` folder). Reads PostgreSQL in one read-only transaction. Without `--apply`, reports which files would be written. Never modifies an existing `user_data.db`: that creator is skipped and listed, so you can export them to another `FOLDER`. Each file is created with the standard new-database builder (with current tables and all upgrade flags), written to a `.partial` file first, verified by reading it back like `postgres_import`, and only then renamed. `--site` picks the site when PostgreSQL holds rows for more than one.
 
 Run `ofscraper postgres_export FOLDER [OPTIONS]` (or `python -m ofscraper.commands.postgres_export FOLDER [OPTIONS]`).
 
@@ -230,7 +233,7 @@ Run `ofscraper postgres_export FOLDER [OPTIONS]` (or `python -m ofscraper.comman
 
 ### `postgres_import` (separate entry point)
 
-`ofscraper postgres_import FOLDER [--apply] [--skip-bad-files]` (or `python -m ofscraper.commands.postgres_import`). Offline tool using argparse (see `POSTGRESQL.md`). Imports `user_data.db` files found under `FOLDER` into the PostgreSQL database named by `OFSC_DATABASE_URL`. Original files are never modified: each copy is upgraded like a normal scan, then its rows are converted to PostgreSQL column types and written to that file's site schema. Without `--apply`, reports what would be imported and any blockers (a value a column can't hold, a creator found in two files, a creator already in PostgreSQL, or a file from a newer version). With `--apply`, imports everything in one transaction.
+`ofscraper postgres_import FOLDER [--apply] [--skip-bad-files]` (or `ofscraper db postgres-import`, or `python -m ofscraper.commands.postgres_import`). Offline tool using argparse (see `POSTGRESQL.md`). Imports `user_data.db` files found under `FOLDER` into the PostgreSQL database named by `OFSC_DATABASE_URL`. Original files are never modified: each copy is upgraded like a normal scan, then its rows are converted to PostgreSQL column types and written to that file's site schema. Without `--apply`, reports what would be imported and any blockers (a value a column can't hold, a creator found in two files, a creator already in PostgreSQL, or a file from a newer version). With `--apply`, imports everything in one transaction.
 
 Run `ofscraper postgres_import FOLDER [OPTIONS]` (or `python -m ofscraper.commands.postgres_import FOLDER [OPTIONS]`).
 
@@ -241,7 +244,7 @@ Run `ofscraper postgres_import FOLDER [OPTIONS]` (or `python -m ofscraper.comman
 
 ### `recover_collisions` (separate entry point)
 
-`ofscraper recover_collisions (DB | --postgres --creator NAME [--site SITE] [--undo-dir DIR]) [--apply] [--undo FILE] [--path-root DIR]` (or `python -m ofscraper.commands.recover_collisions`). Offline tool using argparse (see `COLLISION_RECOVERY.md`). Works offline on one creator's `user_data.db`, finds recorded paths shared by different media, and prints a JSON report. `--apply` resets `downloaded=0` for those media and writes a JSON undo file beside the database. `--undo FILE` previews restoring those flags, or restores them with `--apply`. Never touches media files or contacts OnlyFans.
+`ofscraper recover_collisions (DB | --postgres --creator NAME [--site SITE] [--undo-dir DIR]) [--apply] [--undo FILE] [--path-root DIR]` (or `ofscraper db recover-collisions`, or `python -m ofscraper.commands.recover_collisions`). Offline tool using argparse (see `COLLISION_RECOVERY.md`). Works offline on one creator's `user_data.db`, finds recorded paths shared by different media, and prints a JSON report. `--apply` resets `downloaded=0` for those media and writes a JSON undo file beside the database. `--undo FILE` previews restoring those flags, or restores them with `--apply`. Never touches media files or contacts OnlyFans.
 
 With `--postgres`, works on one creator's rows in the PostgreSQL database named by `OFSC_DATABASE_URL` in the current environment (see `POSTGRESQL.md`), producing the same results as a SQLite file with the same rows. `--creator` takes a username or ID and must match exactly one creator: an ambiguous name (an ID present on both sites, an ID matching another creator's username, or a username shared by two creators) is refused with a list of matches, requiring `--site` or a unique username/ID. Without `--apply`, the connection is read-only. With `--apply`, all updates run in one transaction: the undo file is written first to `--undo-dir` (required with `--apply`; use a folder that's kept, and in Docker a mounted one), and each row is updated only if it still matches what was read, aborting with no changes if the scraper modified a row meanwhile. Once saving starts, the undo file is kept even if the command is interrupted (such as a lost connection or Ctrl-C), and the command notes that commit status is unknown. The report includes the resolved creator (`creator`: site, id, username). The undo file identifies rows by `(media_id, post_id)` rather than `id`, recording prior values plus the server and database. `--undo` restores all rows or none, and refuses a different creator, site, SQLite undo file, or rows changed since. Paths that are absolute only on another OS are refused.
 
@@ -258,7 +261,7 @@ Run `ofscraper recover_collisions (DATABASE | --postgres --creator NAME) [OPTION
 
 ### `rename_to_format` (separate entry point)
 
-`ofscraper rename_to_format (DB [--username NAME] [--config PATH] [--profile NAME] [--path-root DIR] [--sample N] | --undo FILE) [--apply]` (or `python -m ofscraper.commands.rename_to_format`). Offline tool using argparse (see `RENAMING_FILES.md`). Works offline on one creator's `user_data.db`: gives the files its `medias` rows record the names a download would now give them under the current `file_format` and `dir_format` (and `type_options` and `creator_options` entries, which the JSON report lists; a row with no media type is left while a media-type entry is set), and sets `directory` and `filename` in those rows to match. Reads the scraper's `config.json` (`--config`, `--profile`, as the scraper's own options) but never writes it, and refuses a missing or broken one. Without `--apply`, prints a JSON report and changes nothing.
+`ofscraper rename_to_format (DB [--username NAME] [--config PATH] [--profile NAME] [--path-root DIR] [--sample N] | --undo FILE) [--apply]` (or `ofscraper db rename`, or `python -m ofscraper.commands.rename_to_format`). Offline tool using argparse (see `RENAMING_FILES.md`). Works offline on one creator's `user_data.db`: gives the files its `medias` rows record the names a download would now give them under the current `file_format` and `dir_format` (and `type_options` and `creator_options` entries, which the JSON report lists; a row with no media type is left while a media-type entry is set), and sets `directory` and `filename` in those rows to match. Reads the scraper's `config.json` (`--config`, `--profile`, as the scraper's own options) but never writes it, and refuses a missing or broken one. Without `--apply`, prints a JSON report and changes nothing.
 
 - **New names:** built by the download's placeholder code (`ofscraper/classes/placeholder.py`) from what the database holds: the media row, its post, message or story row, the `labels` table and the creator's name (`--username`, default the name seen last). A name that needs a value the database doesn't hold is left and listed: a video's `{quality}` (and `{filename}`, which includes it) when the recorded name doesn't show it, `{text}` of a story or of text saved with `sanitize_text` on, `{label}` of a labelled post, `{count}` in a post with several media, the price placeholders, `{my_id}`, `{my_username}`, `{modelObj}` and `{args}`. A set `naming_script` is refused.
 - **Per-file handling:** a file is renamed when its new place is free, never onto an existing file. A file whose new place is taken, recorded by another row, or the new name of another file too is left and listed with its rows unchanged. A file already at its new place with the recorded size only gets its rows changed. Removes old folders left empty, up to the save location.
@@ -278,7 +281,7 @@ Run `ofscraper rename_to_format (DATABASE | --undo FILE) [OPTIONS]` (or `python 
 
 ### `stash_sync` (separate entry point)
 
-`ofscraper stash_sync (PATH... | --postgres [--site SITE] [--creator NAME]) [--apply] [--scan] [--path-map LOCAL=STASH]` (or `python -m ofscraper.commands.stash_sync`). Offline tool using argparse (see `STASH.md`). Reads creators' `user_data.db` files offline (searching folders such as `<profile>/.data`), or with `--postgres` reads the PostgreSQL database named by `OFSC_DATABASE_URL` in the current environment (read-only; all creators on both sites unless narrowed with `--site` or `--creator`). Over Stash's GraphQL API, fills empty fields on each downloaded file's scene or image: performer, studio, date, title, details, code, URL and source tags. Fansly databases (`schema_flags` `site=fansly`) get the `Fansly` studio and links instead of OnlyFans ones, plus @mentioned creators as performers, the media ID as code, a preview tag, hashtags as tags, and a gallery per post or message. Never overwrites existing Stash values, never contacts OnlyFans or Fansly, and without `--apply` only prints a JSON report.
+`ofscraper stash_sync (PATH... | --postgres [--site SITE] [--creator NAME]) [--apply] [--scan] [--path-map LOCAL=STASH]` (or `ofscraper db stash-sync`, or `python -m ofscraper.commands.stash_sync`). Offline tool using argparse (see `STASH.md`). Reads creators' `user_data.db` files offline (searching folders such as `<profile>/.data`), or with `--postgres` reads the PostgreSQL database named by `OFSC_DATABASE_URL` in the current environment (read-only; all creators on both sites unless narrowed with `--site` or `--creator`). Over Stash's GraphQL API, fills empty fields on each downloaded file's scene or image: performer, studio, date, title, details, code, URL and source tags. Fansly databases (`schema_flags` `site=fansly`) get the `Fansly` studio and links instead of OnlyFans ones, plus @mentioned creators as performers, the media ID as code, a preview tag, hashtags as tags, and a gallery per post or message. Never overwrites existing Stash values, never contacts OnlyFans or Fansly, and without `--apply` only prints a JSON report.
 
 Run `ofscraper stash_sync (PATH... | --postgres) [OPTIONS]` (or `python -m ofscraper.commands.stash_sync (PATH... | --postgres) [OPTIONS]`).
 
@@ -298,7 +301,7 @@ Run `ofscraper stash_sync (PATH... | --postgres) [OPTIONS]` (or `python -m ofscr
 
 ### `verify` (separate entry point)
 
-`ofscraper verify (PATH... | --postgres --creator NAME [--site SITE] [--undo-dir DIR]) [--apply] [--reset-size-differs] [--allow-missing] [--hash] [--reset-hash-differs] [--untracked] [--undo FILE] [--path-map RECORDED=HERE] [--path-root DIR] [--sample N]` (or `python -m ofscraper.commands.verify`). Offline tool using argparse (see `VERIFY.md`). Checks every media marked downloaded against the file its rows record, without logging in or reading the scraper's settings, and prints a JSON report. A path is a `user_data.db` or a folder (such as a profile's `.data`) searched for them. Without `--apply`, changes nothing.
+`ofscraper verify (PATH... | --postgres --creator NAME [--site SITE] [--undo-dir DIR]) [--apply] [--reset-size-differs] [--allow-missing] [--hash] [--reset-hash-differs] [--untracked] [--undo FILE] [--path-map RECORDED=HERE] [--path-root DIR] [--sample N]` (or `ofscraper db verify`, or `python -m ofscraper.commands.verify`). Offline tool using argparse (see `VERIFY.md`). Checks every media marked downloaded against the file its rows record, without logging in or reading the scraper's settings, and prints a JSON report. A path is a `user_data.db` or a folder (such as a profile's `.data`) searched for them. Without `--apply`, changes nothing.
 
 - **Findings, per media:** `missing` (no file at the recorded path), `empty` (0 bytes), `size_differs` (not the recorded `size`), `no_file_recorded` (marked downloaded with no path, which the scraper does when it gives up on an item for good; rows with `skip_permanent` are also counted as `skip_permanent`), and `ok`. A media whose rows record several paths takes the worst finding among them.
 - **Not recoverable:** a finding is marked `not_recoverable`, with the reason, when downloading it again can't work: stories and highlights expire, the post was deleted (`posts.is_deleted`), the item is locked (`unlocked = 0`), or it is a profile picture or header (a cache entry also blocks those). A media in several posts is recoverable if any of its rows is. A recorded path that is a link to a missing file, or a folder, is also `not_recoverable`. `--apply` leaves these alone.
@@ -442,17 +445,17 @@ Turns `download_options.auto_resume` off for the run.
 
 **Dest:** `no_auto_resume` · **Defined in:** `ofscraper/utils/args/parse/arguments/download.py`
 
-#### `--downloadbars`
+#### `--download-bars`
 
-**Also:** `-db`, `--download-bars`, `--download-bar` · **Type:** flag · **Default:** off · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `advanced_options.downloadbars`
+**Also:** `-db`, `--downloadbars`, `--download-bar` · **Type:** flag · **Default:** off · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `advanced_options.downloadbars`
 
 Show individual download progress bars
 
 **Dest:** `downloadbars` · **Defined in:** `ofscraper/utils/args/parse/arguments/download.py`
 
-#### `--downloadsem`
+#### `--download-sem`
 
-**Also:** `-sd`, `--downloadsems`, `--download-sems`, `--download-sem`, `--sems`, `--sem` · **Type:** integer range · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
+**Also:** `-sd`, `--downloadsem`, `--downloadsems`, `--download-sems`, `--sems`, `--sem` · **Type:** integer range · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
 
 Number of downloads at the same time (overrides performance_options.download_sems).
 
@@ -460,7 +463,7 @@ Number of downloads at the same time (overrides performance_options.download_sem
 
 #### `--download-limit`
 
-**Also:** `-dl` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
+**Also:** `-dl` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
 
 Maximum download speed per second. Accepts a human-readable size ('10MB') or bytes per second.
 
@@ -510,17 +513,27 @@ The lowest video quality to accept. The smallest available quality at or above i
 
 **Dest:** `quality` · **Defined in:** `ofscraper/utils/args/parse/arguments/media_content.py`
 
-#### `--mediatype`
+#### `--media-type`
 
-**Also:** `-mt`, `--mediatypes`, `--media-types`, `--media-type` · **Type:** one of `Videos`, `Audios`, `Images`; repeatable · **Default:** `[]` · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `download_options.filter`
+**Also:** `-mt`, `--mediatype`, `--mediatypes`, `--media-types` · **Type:** one of `Videos`, `Audios`, `Images`; repeatable · **Default:** `[]` · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `download_options.filter`
 
 Filter by media type (Videos, Audios, Images)
 
 **Dest:** `mediatypes` · **Defined in:** `ofscraper/utils/args/parse/arguments/media_content.py`
 
+#### `--size`
+
+**Type:** text · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db`
+
+Keep files in this size range, e.g. 10mb..1gb; either end can be left out (sets --size-min and --size-max)
+
+Each end is read as `--size-min` and `--size-max` read it, and either end can be left out (`10mb..`, `..1gb`). A left-out end is unset, so `content_filter_options.file_size_min` or `file_size_max` still applies; `0` means no limit. Using it with `--size-min` or `--size-max` is an error. So is a first end bigger than the last; equal ends are fine.
+
+**Dest:** `size`
+
 #### `--size-max`
 
-**Also:** `-sx` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
+**Also:** `-sx` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
 
 Filter out files larger than the given size (bytes or human-readable, e.g., 10mb)
 
@@ -528,11 +541,21 @@ Filter out files larger than the given size (bytes or human-readable, e.g., 10mb
 
 #### `--size-min`
 
-**Also:** `-sm` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
+**Also:** `-sm` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
 
 Filter out files smaller than the given size (bytes or human-readable, e.g., 10mb)
 
 **Dest:** `size_min` · **Defined in:** `ofscraper/utils/args/parse/arguments/media_content.py`
+
+#### `--length`
+
+**Type:** text · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db`
+
+Keep videos in this duration range in seconds, e.g. 30..600; either end can be left out (sets --length-min and --length-max)
+
+Each end is read as `--length-min` and `--length-max` read it, and either end can be left out (`30..`, `..600`). A left-out end is unset, so `content_filter_options.length_min` or `length_max` still applies; `0` means no limit. Using it with `--length-min` or `--length-max` is an error. So is a first end bigger than the last; equal ends are fine.
+
+**Dest:** `length`
 
 #### `--length-max`
 
@@ -597,6 +620,16 @@ Download all found files regardless of database presence
 Only download found files with media ids not present for the current model in the database
 
 **Dest:** `force_model_unique` · **Defined in:** `ofscraper/utils/args/parse/arguments/media_content.py`
+
+#### `--date`
+
+**Type:** text · **Default:** none · **Commands:** main program, `manual`, `metadata`
+
+Process media from posts in this date range, e.g. 2024-01-01..2024-06-30; either end can be left out (sets --after and --before)
+
+Each end is read as `--after` and `--before` read it, and either end can be left out (`2024-01-01..`, `..2024-06-30`). A left-out end is the same as leaving out its option. Using it with `--after` or `--before` is an error. So is a first date later than the last; the same date twice is fine.
+
+**Dest:** `date`
 
 #### `--before`
 
@@ -670,9 +703,9 @@ Character to replace spaces with
 
 **Dest:** `space_replacer` · **Defined in:** `ofscraper/utils/args/parse/arguments/file.py`
 
-#### `--textlength`
+#### `--text-length`
 
-**Also:** `-tl` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `file_options.textlength`
+**Also:** `-tl`, `--textlength` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `file_options.textlength`
 
 Max length of text, in letters or words (see --text-type)
 
@@ -1020,17 +1053,17 @@ Select which usernames to exclude (name,name2). Has preference over --username. 
 
 **Dest:** `excluded_username` · **Defined in:** `ofscraper/utils/args/parse/arguments/user_select.py`
 
-#### `--user_list`
+#### `--user-list`
 
-**Also:** `-ul`, `--user-list`, `--userlist`, `--userlists`, `--user-lists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_user_list`
+**Also:** `-ul`, `--user_list`, `--userlist`, `--userlists`, `--user-lists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_user_list`
 
 Filter by userlist. Note: the lists 'ofscraper.main', 'ofscraper.expired', and 'ofscraper.active' are reserved and should not be the name of any list you have on OnlyFans or Fansly (on Fansly, a list is matched by its name, case ignored)
 
 **Dest:** `userlist` · **Defined in:** `ofscraper/utils/args/parse/arguments/user_select.py`
 
-#### `--black_list`
+#### `--black-list`
 
-**Also:** `-bl`, `--black-lists`, `--blacklist`, `--blacklists`, `--black-list` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_black_list`
+**Also:** `-bl`, `--black_list`, `--black-lists`, `--blacklist`, `--blacklists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_black_list`
 
 Remove all users from selected list. Note: the lists 'ofscraper.main', 'ofscraper.expired', and 'ofscraper.active' are reserved and should not be the name of any list you have on OnlyFans or Fansly (on Fansly, a list is matched by its name, case ignored)
 
@@ -1419,6 +1452,16 @@ Copy a user_data.db file (such as the one Merge Databases writes), or a folder o
 **Dest:** `migrate_sqlite_to_postgres` · **Defined in:** `ofscraper/utils/args/parse/arguments/advanced_program.py`
 
 ### Other options
+
+#### `--help-all`
+
+**Type:** flag · **Default:** off · **Commands:** main program
+
+Show every option and exit.
+
+Plain `--help` lists only the everyday options. Commands such as `manual` and `db` always list all of theirs.
+
+**Dest:** `help_all` · **Defined in:** `ofscraper/utils/args/parse/commands/main.py`
 
 #### `--force`
 
