@@ -698,6 +698,7 @@ class sessionManager:
                 self._session = curl_transport.CurlSyncClient(
                     proxy=self._proxy,
                     ssl_verify_off=ssl_off,
+                    read_timeout=self._read_timeout,
                 )
             self._async = async_
             return self._session

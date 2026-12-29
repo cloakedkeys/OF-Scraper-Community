@@ -201,3 +201,72 @@ def test_signed_cdn_403_not_retried_under_curl_transport():
     err.request = SimpleNamespace(url=resp.url, headers={})
     assert sm.is_provided_exception_number(err, 403) is True
     assert sm.is_signed_cdn_forbidden(err) is True
+
+
+def test_build_timeout_does_not_cap_total_time_from_read_timeout():
+    assert curl_transport._build_timeout(15, 300, None) == (15.0, 0)
+    assert curl_transport._build_timeout(15, 300, 0) == (15.0, 0)
+    assert curl_transport._build_timeout(15, 300, 600) == (15.0, 600.0)
+
+
+def test_base_curl_opts_proxy_and_redirect_protocol_hardening():
+    direct = curl_transport._base_curl_opts(None, 45)
+    assert direct[curl_transport.CurlOpt.REDIR_PROTOCOLS_STR] == "http,https"
+    assert direct[curl_transport.CurlOpt.NOPROXY] == "*"
+    assert direct[curl_transport.CurlOpt.LOW_SPEED_LIMIT] == 1
+    assert direct[curl_transport.CurlOpt.LOW_SPEED_TIME] == 45
+
+    proxied = curl_transport._base_curl_opts("http://127.0.0.1:8080", None)
+    assert proxied[curl_transport.CurlOpt.REDIR_PROTOCOLS_STR] == "http,https"
+    assert curl_transport.CurlOpt.NOPROXY not in proxied
+
+
+def test_validate_redirect_url_blocks_non_http_schemes():
+    assert curl_transport._validate_redirect_url("https://onlyfans.com/a", "/b") == "https://onlyfans.com/b"
+    with pytest.raises(curl_transport.CurlHTTPError, match="Unsupported redirect scheme"):
+        curl_transport._validate_redirect_url("https://onlyfans.com/a", "file:///etc/passwd")
+    with pytest.raises(curl_transport.CurlHTTPError, match="Unsupported redirect scheme"):
+        curl_transport._validate_redirect_url("https://onlyfans.com/a", "ftp://example.com/x")
+
+
+def test_recorded_headers_includes_cookies_for_cdn_403_detection():
+    recorded = curl_transport._recorded_headers(
+        {"User-Agent": "Test"},
+        {"CloudFront-Policy": "p", "CloudFront-Signature": "s", "CloudFront-Key-Pair-Id": "k"},
+    )
+    assert "CloudFront-Policy=p" in recorded["Cookie"]
+    resp = SimpleNamespace(status_code=403, url="https://cdn.fansly.com/seg.ts")
+    err = curl_transport.CurlHTTPError("403")
+    err.response = resp
+    err.request = SimpleNamespace(url=resp.url, headers=recorded)
+    assert sm.is_signed_cdn_forbidden(err) is True
+
+
+def test_override_sessions_are_pooled_and_retired_on_fresh_connect(monkeypatch):
+    created = []
+
+    class _FakeAsyncSession:
+        def __init__(self, **kw):
+            self.kw = kw
+            self.closed = False
+            created.append(self)
+
+        async def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(curl_transport, "_make_async_session", lambda **kw: _FakeAsyncSession(**kw))
+
+    async def exercise():
+        async with curl_transport.CurlAsyncClient(
+            max_clients=4, proxy=None, ssl_verify_off=True, read_timeout=30
+        ) as client:
+            s1 = client._get_override_session(["cdn2.onlyfans.com:443:198.51.100.2"], None)
+            s2 = client._get_override_session(["cdn2.onlyfans.com:443:198.51.100.2"], None)
+            assert s1 is s2
+            client.mark_fresh_connect()
+            s3 = client._get_override_session(["cdn2.onlyfans.com:443:198.51.100.2"], None)
+            assert s3 is not s1
+
+    asyncio.run(exercise())
+    assert len(created) == 3  # base + initial override + post-refresh override
+    assert all(s.closed for s in created)
