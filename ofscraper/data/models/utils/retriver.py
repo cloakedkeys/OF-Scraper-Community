@@ -7,7 +7,6 @@ import ofscraper.data.api.subscriptions.lists as lists
 import ofscraper.data.api.subscriptions.subscriptions as subscriptions
 import ofscraper.prompts.prompts as prompts
 import ofscraper.sites as sites
-import ofscraper.utils.console as console
 import ofscraper.utils.me as me_util
 import ofscraper.utils.settings as settings
 import ofscraper.utils.username_match as username_match

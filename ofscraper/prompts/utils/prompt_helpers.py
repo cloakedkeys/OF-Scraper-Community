@@ -5,8 +5,8 @@ import pynumparser
 from InquirerPy.base import Choice
 
 import ofscraper.managers.manager as manager
-import ofscraper.prompts.prompt_strings as prompt_strings
 import ofscraper.prompts.promptConvert as promptConvert
+import ofscraper.prompts.prompt_strings as prompt_strings
 import ofscraper.prompts.utils.model_helpers as modelHelpers
 import ofscraper.utils.config.data as config_data
 import ofscraper.utils.console as console

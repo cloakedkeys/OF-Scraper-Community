@@ -35,12 +35,8 @@ from ofscraper.commands.scraper.actions.download.managers.fansly_stream_download
 from ofscraper.commands.scraper.actions.download.managers.main_download import (
     MainDownloadManager,
 )
-from ofscraper.commands.scraper.actions.download.utils import silent
+from ofscraper.commands.scraper.actions.download.utils import failure, silent
 from ofscraper.commands.scraper.actions.download.utils.desc import desc
-from ofscraper.commands.scraper.actions.download.utils.failure import (
-    OTHER as FAILURE_OTHER,
-    failure_group,
-)
 from ofscraper.commands.scraper.actions.download.utils.refresh import (
     fansly_refresher,
     fresh_before_download,
@@ -115,8 +111,8 @@ async def handle_one(data, task1, total, on_result=None):
             media_type = "stopped"
             num_bytes_downloaded = 0
     except Exception as e:
-        group = failure_group(e)
-        if group == FAILURE_OTHER:
+        group = failure.failure_group(e)
+        if group == failure.OTHER:
             reason = _failure_reason(e) or type(e).__name__
             summary = f"{type(e).__name__}: {reason}"
         else:

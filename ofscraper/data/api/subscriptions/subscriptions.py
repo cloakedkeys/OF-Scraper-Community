@@ -76,10 +76,13 @@ def is_subscription_list_enabled(account: str = "active") -> bool:
         of_env.getattr("OFSCRAPER_RESERVED_LIST_ALT"),
     ]
     scoped = [of_env.getattr(key) for key in _list_keys_for_account(account)]
-    black_list = common.get_black_list_helper()
+    try:
+        black_list = common.get_black_list_helper() or ()
+        user_list = common.get_user_list_helper() or ()
+    except AttributeError:
+        return False
     if any(x in black_list for x in reserved) or any(x in black_list for x in scoped):
         return False
-    user_list = common.get_user_list_helper()
     return any(x in user_list for x in reserved) or any(x in user_list for x in scoped)
 
 
