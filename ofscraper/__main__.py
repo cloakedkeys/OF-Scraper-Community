@@ -4,6 +4,15 @@ import ofscraper.commands.tools as tools
 import ofscraper.main.open.load as load
 
 
+def _leading_config(args):
+    """a --config given before run (--config X, --config=X, -cg X)"""
+    if args and args[0].startswith("--config="):
+        return args[:1]
+    if len(args) > 1 and args[0] in ("--config", "-cg"):
+        return args[:2]
+    return []
+
+
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] in tools.TOOLS:
@@ -12,6 +21,13 @@ def main(argv=None):
     # arguments, so a tool name right after it can't be one of its values
     if len(args) > 1 and args[0] == "db" and args[1] in tools.DB_TOOLS:
         return tools.run(tools.DB_TOOLS[args[1]], args[2:], prog=f"ofscraper db {args[1]}")
+    lead = _leading_config(args)
+    if args[len(lead) : len(lead) + 1] == ["run"]:
+        import ofscraper.commands.run as run_preset
+
+        rest = args[len(lead) + 1 :]
+        # after the preset's name, with the options for the run
+        return run_preset.main([*rest[:1], *lead, *rest[1:]] if rest else [], start=load.main)
     load.main()
 
 
