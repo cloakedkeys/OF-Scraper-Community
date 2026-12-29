@@ -153,6 +153,13 @@ def run(name, argv, prog=None):
         sys.argv = saved_argv
 
 
+def typed_prog(default):
+    """The command as typed, which run() puts in ``sys.argv[0]``
+    (``ofscraper verify`` or ``ofscraper db verify``); ``default`` when the
+    tool runs another way, such as ``python -m``."""
+    return sys.argv[0] if sys.argv[0].startswith("ofscraper ") else default
+
+
 def _rows(names):
     names = list(names)
     width = max(len(name) for name, _tool in names) + 2

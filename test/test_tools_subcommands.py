@@ -75,6 +75,35 @@ def test_db_tool_runs_the_same_tool_as_its_old_name(monkeypatch, short_name):
     assert sys.argv == saved_argv
 
 
+@pytest.mark.parametrize(
+    "argv, usage",
+    [
+        (["db", "verify"], "ofscraper db verify"),
+        (["verify"], "ofscraper verify"),
+        (["db", "rename"], "ofscraper db rename"),
+        (["rename_to_format"], "ofscraper rename_to_format"),
+    ],
+)
+def test_usage_line_names_the_command_as_typed(monkeypatch, capsys, argv, usage):
+    monkeypatch.setattr(entrypoint.load, "main", lambda: pytest.fail("normal startup ran"))
+    with pytest.raises(SystemExit) as exc:
+        entrypoint.main([*argv, "--help"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith(f"usage: {usage} ")
+
+
+@pytest.mark.parametrize(
+    "module, usage",
+    [("verify", "ofscraper verify"), ("rename_to_format", "ofscraper rename_to_format")],
+)
+def test_usage_line_run_as_a_module_keeps_the_old_name(monkeypatch, capsys, module, usage):
+    main = tools.TOOLS[module][0]()
+    monkeypatch.setattr(sys, "argv", [f"{module}.py"])
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert capsys.readouterr().out.startswith(f"usage: {usage} ")
+
+
 def test_db_tools_cover_every_offline_tool_but_the_setup_checks():
     assert set(tools.DB_TOOLS.values()) == set(tools.TOOLS) - {"doctor", "health"}
 
@@ -130,10 +159,7 @@ def test_tool_help_in_empty_home_creates_nothing(tmp_path, tool_name):
         timeout=60,
     )
     assert proc.returncode == 0, proc.stderr
-    # verify and rename_to_format name themselves by their old name either way
-    assert "usage: ofscraper " in proc.stdout
-    if not tool_name.startswith("db "):
-        assert f"usage: ofscraper {tool_name}" in proc.stdout
+    assert f"usage: ofscraper {tool_name}" in proc.stdout
     assert list(empty_home.iterdir()) == []
 
 
