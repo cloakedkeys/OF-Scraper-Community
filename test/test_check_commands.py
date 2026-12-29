@@ -156,12 +156,16 @@ def test_check_area_keeps_the_old_commands_rules(monkeypatch, area, old_name, ar
     [("posts", "--url"), ("messages", "--url"), ("paid", "-u"), ("stories", "-u")],
 )
 def test_check_area_takes_creators_without_a_flag(monkeypatch, area, flag):
-    named, _ = _parse_cli(monkeypatch, ["check", area, "a_creator", "b_creator"])
-    flagged, _ = _parse_cli(monkeypatch, ["check", area, flag, "a_creator,b_creator"])
-    assert named == flagged
+    def parse(args):
+        params, _ = _parse_cli(monkeypatch, ["check", area, *args])
+        # the creators are deduped through a set: their order isn't kept
+        key = "url" if "url" in params else "check_usernames"
+        return {**params, key: sorted(params[key])}
+
+    flagged = parse([flag, "a_creator,b_creator"])
+    assert parse(["a_creator", "b_creator"]) == flagged
     # and added to the ones given with the flag
-    both, _ = _parse_cli(monkeypatch, ["check", area, "a_creator", flag, "b_creator"])
-    assert both == flagged
+    assert parse(["a_creator", flag, "b_creator"]) == flagged
 
 
 @pytest.mark.parametrize("area", ["posts", "paid"])
