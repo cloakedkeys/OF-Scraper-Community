@@ -1078,11 +1078,14 @@ class SettingsEditorScreen(Screen[bool]):
             and not getattr(self.app, "is_headless", False)
             else contextlib.nullcontext()
         )
-        try:
-            with suspend_ctx:
+        error_message: str | None = None
+        with suspend_ctx:
+            try:
                 _run_outside_event_loop(runner)
-        except (OSError, ValueError, RuntimeError) as exc:
-            self._set_status(f"Auth update failed: {exc}", level="error")
+            except (OSError, ValueError, RuntimeError) as exc:
+                error_message = f"Auth update failed: {exc}"
+        if error_message is not None:
+            self._set_status(error_message, level="error")
             return
         self._refresh_auth_tab()
         self._set_status("Auth status refreshed.", level="ok")
