@@ -339,7 +339,7 @@ class ToolsDiagnosticsScreen(Screen[None]):
             with Horizontal(id="td_bottom_bar"):
                 yield Button("Close", id="td_btn_close", compact=True)
 
-        yield Footer()
+        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
 
     def on_mount(self) -> None:
         table = self.query_one("#td_verify_table", DataTableExtended)

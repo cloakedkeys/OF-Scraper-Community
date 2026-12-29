@@ -282,7 +282,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
                             )
                         yield RichLog(id="rm_log_view", max_lines=MAX_LOG_ENTRIES, markup=False)
 
-        yield Footer()
+        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
 
     def on_mount(self) -> None:
         creator_table = self.query_one("#rm_creator_table", DataTableExtended)

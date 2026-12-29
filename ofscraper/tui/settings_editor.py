@@ -501,7 +501,7 @@ class SettingsEditorScreen(Screen[bool]):
                     yield Button("Reset Defaults", id="se_btn_reset", compact=True)
                     yield Button("Close", id="se_btn_close", compact=True)
 
-        yield Footer()
+        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
 
     def _compose_config_tab(self, tab_id: str) -> ComposeResult:
         specs = [s for s in SETTING_SPECS if s.tab == tab_id]

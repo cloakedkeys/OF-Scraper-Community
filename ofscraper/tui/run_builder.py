@@ -530,7 +530,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
                     yield Button("Load Preset", id="rb_btn_load_preset", compact=True)
                     yield Button("Cancel", id="rb_btn_cancel", compact=True)
 
-        yield Footer()
+        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
 
     def on_mount(self) -> None:
         table = self.query_one("#rb_creator_table", DataTableExtended)

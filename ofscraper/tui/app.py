@@ -316,7 +316,7 @@ class HomeScreen(Screen[ShellAction]):
             yield Button("Help", id="home_btn_help", compact=True)
             yield Button("Quit", id="home_btn_quit", compact=True)
 
-        yield Footer()
+        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
 
     def on_mount(self) -> None:
         self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))

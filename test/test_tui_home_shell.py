@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import contextlib
 
 import pytest
@@ -222,6 +223,39 @@ def test_home_launcher_arrow_keys_follow_the_card_grid_to_the_footer():
                 await pilot.press("down")
             await pilot.pause()
             assert app.focused.id.startswith("home_btn_")
+
+            await pilot.press("q")
+            await pilot.pause()
+
+    asyncio.run(_exercise())
+
+
+def test_home_footer_keys_are_not_covered():
+    # Textual pins "^p palette" to the footer's right edge, drawn over the
+    # last key ("q Quit" showed as "q Qu")
+    from textual.widgets._footer import FooterKey
+
+    _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
+
+    async def _exercise():
+        app = OFScraperApp(
+            snapshot_loader=snap_loader,
+            creators_loader=creators_loader,
+            auth_loader=auth_loader,
+            site_switcher=switch_site,
+            profile_switcher=switch_profile,
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, HomeScreen)
+            keys = [key for key in app.screen.query(FooterKey) if key.region.area]
+            assert "quit_shell" in {key.action for key in keys}
+            for key in keys:
+                assert key.region.right <= app.size.width, key.action
+            for one, other in itertools.combinations(keys, 2):
+                assert not one.region.overlaps(other.region), (one.action, other.action)
 
             await pilot.press("q")
             await pilot.pause()
