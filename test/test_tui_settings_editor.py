@@ -603,6 +603,43 @@ def test_settings_editor_auth_and_profiles_tab():
     asyncio.run(_exercise())
 
 
+@pytest.mark.parametrize("button", ["#se_btn_browser_login", "#se_btn_manual_auth"])
+def test_login_buttons_can_show_the_classic_terminal_prompts(button):
+    # the login flows ask with InquirerPy, a prompt_toolkit app that starts
+    # its own event loop; inside the TUI's loop that failed, so no browser
+    # window or question ever appeared
+    from prompt_toolkit.application import Application
+    from prompt_toolkit.input import DummyInput
+    from prompt_toolkit.output import DummyOutput
+
+    answers: list[str] = []
+
+    def _runner() -> None:
+        prompt = Application(input=DummyInput(), output=DummyOutput())
+        answers.append(prompt.run(pre_run=lambda: prompt.exit(result="picked")))
+
+    async def _exercise():
+        app = SettingsEditorApp(
+            initial_tab="tab_auth",
+            snapshot=_sample_snapshot(),
+            config_loader=_base_config,
+            config_saver=lambda _cfg: None,
+            auth_loader=_sample_auth_summary,
+            browser_login_runner=_runner,
+            manual_auth_runner=_runner,
+            env={},
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            await pilot.click(button)
+            await pilot.pause()
+            status = app.screen.query_one("#se_status_msg", Static)
+            assert answers == ["picked"]
+            assert not status.has_class("-error")
+
+    asyncio.run(_exercise())
+
+
 # --- Review fixes: profile writes, legacy keys, failed profile actions, preview list ---
 
 
