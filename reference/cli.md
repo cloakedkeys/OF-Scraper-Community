@@ -37,7 +37,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 
 | Command | Summary |
 |---|---|
-| [Main program (no command)](#main-program-no-command) (119 options) | OF-Scraper Options |
+| [Main program (no command)](#main-program-no-command) (120 options) | OF-Scraper Options |
 | [`manual`](#manual) (55 options) | Manually download media by providing a list of URLs or IDs |
 | [`msg_check`](#msg_check) (54 options) | Produces a media table from messages with filterable entries and quick downloads |
 | [`story_check`](#story_check) (52 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
@@ -64,7 +64,7 @@ Run `OF-Scraper [OPTIONS] [COMMAND] [COMMAND OPTIONS]`.
 
 ### Main program (no command)
 
-**Options:** 119 · **`--help` summary:** OF-Scraper Options
+**Options:** 120 · **`--help` summary:** OF-Scraper Options
 
 Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Then `Manager.pick()` calls `commands/scraper/scraper.main()`, which cleans temp files and the database and checks the CDM. After that, the run goes one of these ways:
 
@@ -453,7 +453,7 @@ Number of downloads at the same time (overrides performance_options.download_sem
 
 #### `--download-limit`
 
-**Also:** `-dl` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
+**Also:** `-dl` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
 
 Maximum download speed per second. Accepts a human-readable size ('10MB') or bytes per second.
 
@@ -513,7 +513,7 @@ Filter by media type (Videos, Audios, Images)
 
 #### `--size-max`
 
-**Also:** `-sx` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
+**Also:** `-sx` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
 
 Filter out files larger than the given size (bytes or human-readable, e.g., 10mb)
 
@@ -521,7 +521,7 @@ Filter out files larger than the given size (bytes or human-readable, e.g., 10mb
 
 #### `--size-min`
 
-**Also:** `-sm` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
+**Also:** `-sm` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
 
 Filter out files smaller than the given size (bytes or human-readable, e.g., 10mb)
 
@@ -1412,6 +1412,16 @@ Copy a user_data.db file (such as the one Merge Databases writes), or a folder o
 **Dest:** `migrate_sqlite_to_postgres` · **Defined in:** `ofscraper/utils/args/parse/arguments/advanced_program.py`
 
 ### Other options
+
+#### `--help-all`
+
+**Type:** flag · **Default:** off · **Commands:** main program
+
+Show every option and exit.
+
+Plain `--help` lists only the everyday options. Commands such as `manual` and `db` always list all of theirs.
+
+**Dest:** `help_all` · **Defined in:** `ofscraper/utils/args/parse/commands/main.py`
 
 #### `--force`
 
