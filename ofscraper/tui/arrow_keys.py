@@ -19,6 +19,7 @@ from textual.errors import NoWidget
 from textual.geometry import Region
 from textual.scroll_view import ScrollView
 from textual.widget import Widget
+from textual.widgets._select import SelectOverlay
 
 _ARROWS = ("up", "down", "left", "right")
 
@@ -34,7 +35,11 @@ def _uses_key(widget: Widget, key: str) -> bool:
 
     Every scrollable widget, a one-line text box included, inherits scroll
     bindings for all four arrows; those count only if it can scroll that way.
+    An open ``SelectOverlay`` keeps all four arrows so Left/Right don't blur
+    and close the dropdown.
     """
+    if isinstance(widget, SelectOverlay):
+        return True
     for cls in type(widget).__mro__:
         for binding in cls.__dict__.get("BINDINGS", ()):
             keys, action = (binding.key, binding.action) if isinstance(binding, Binding) else binding[:2]
@@ -52,6 +57,31 @@ def _on_screen(widget: Widget) -> Region:
         return widget.screen.find_widget(widget).visible_region
     except NoWidget:
         return Region()
+
+
+def _is_docked_in(widget: Widget, ancestor: Widget) -> bool:
+    """Whether ``widget`` (or a container inside ``ancestor``) is docked."""
+    node: Widget | None = widget
+    while node is not None and node is not ancestor:
+        if node.styles.dock != "none":
+            return True
+        parent = node.parent
+        node = parent if isinstance(parent, Widget) else None
+    return False
+
+
+def _region_in(widget: Widget, ancestor: Widget) -> Region:
+    """``widget``'s region in ``ancestor``'s content space, clipped only by
+    inner scrollable containers between ``widget`` and ``ancestor``."""
+    region = widget.region
+    node = widget.parent
+    while isinstance(node, Widget) and node is not ancestor:
+        if isinstance(node, ScrollableContainer):
+            region = region.intersection(node.content_region)
+            if not region.area:
+                return Region()
+        node = node.parent
+    return region
 
 
 def _is_target(widget: Widget) -> bool:
@@ -86,7 +116,9 @@ def _nearest(
     A container of ``current``, such as a scrolling screen that can take
     focus, is never a target, nor is a scroll area with nothing to scroll.
     """
-    here = current.region
+    here = on_screen(current)
+    if not here.area:
+        here = current.region
     holders = set(current.ancestors)
     best: tuple[tuple[float, float], Widget] | None = None
     for widget in candidates:
@@ -124,15 +156,32 @@ class ArrowKeysApp(App):
         current = self.focused
         # the control uses this arrow itself, or there is nothing to move from;
         # SkipAction hands the key on as if this binding weren't there
-        if current is None or _uses_key(current, direction):
+        if current is None or _uses_key(current, direction) or not current.region.area:
             raise SkipAction()
         chain = [w for w in self.screen.focus_chain if w is current or _is_target(w)]
-        target = _nearest(current, chain, direction) if current.region.area else None
-        if target is None and direction in ("up", "down") and current in chain:
-            # the next control may be scrolled out of view: step to it without
-            # wrapping around, and focusing it scrolls it into view
-            index = chain.index(current) + (1 if direction == "down" else -1)
-            target = chain[index] if 0 <= index < len(chain) else None
+        target: Widget | None = None
+        for ancestor in current.ancestors:
+            if (
+                isinstance(ancestor, ScrollableContainer)
+                and not isinstance(ancestor, ScrollView)
+                and _can_scroll(ancestor, direction)
+                and not _is_docked_in(current, ancestor)
+            ):
+                inside = [
+                    w
+                    for w in chain
+                    if ancestor in w.ancestors and not _is_docked_in(w, ancestor)
+                ]
+                target = _nearest(
+                    current,
+                    inside,
+                    direction,
+                    on_screen=lambda w, scroller=ancestor: _region_in(w, scroller),
+                )
+                if target is not None:
+                    break
+        if target is None:
+            target = _nearest(current, chain, direction)
         if target is None:
             raise SkipAction()
         target.focus()

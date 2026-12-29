@@ -6,8 +6,9 @@ import asyncio
 
 import pytest
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal
-from textual.widgets import Button, Input, OptionList, Static
+from textual.containers import Horizontal, VerticalScroll
+from textual.widgets import Button, Input, OptionList, Select, Static
+from textual.widgets._select import SelectOverlay
 
 import ofscraper.__main__  # noqa: F401  (import order: avoids a circular import)
 import ofscraper.utils.of_env.of_env as of_env
@@ -425,5 +426,139 @@ def test_arrow_keys_leave_controls_that_use_them_alone():
             # down moves the list's highlight, not the focus
             assert app.focused is opts
             assert opts.highlighted != highlighted
+
+    asyncio.run(_run())
+
+
+class _ScrollFormApp(ArrowKeysApp, App[None]):
+    CSS = """
+    #top_bar { height: 3; }
+    #form_scroll { height: 1fr; }
+    #form_scroll Input { height: 3; }
+    #bottom_bar { height: 3; dock: bottom; }
+    Button { width: 12; }
+    """
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="top_bar"):
+            yield Button("Top A", id="top_a")
+            yield Button("Top B", id="top_b")
+        with VerticalScroll(id="form_scroll"):
+            for i in range(6):
+                yield Input(id=f"f{i}")
+        with Horizontal(id="bottom_bar"):
+            yield Button("Save", id="save")
+            yield Button("Close", id="close")
+
+
+def test_arrow_down_in_vertical_scroll_visits_offscreen_fields_before_bottom_bar():
+    async def _run():
+        app = _ScrollFormApp()
+        async with app.run_test(size=(60, 15)) as pilot:
+            await pilot.pause()
+            app.query_one("#f0").focus()
+            await pilot.pause()
+            for expected in ("f1", "f2", "f3", "f4", "f5"):
+                await pilot.press("down")
+                await pilot.pause()
+                assert app.focused.id == expected, expected
+            # Only after the last form field does Down reach the docked bottom bar
+            await pilot.press("down")
+            await pilot.pause()
+            assert app.focused.id in ("save", "close")
+
+            # Walking back up visits every form field again before reaching the top bar
+            await pilot.press("up")
+            await pilot.pause()
+            assert app.focused.id == "f5"
+            for expected in ("f4", "f3", "f2", "f1", "f0"):
+                await pilot.press("up")
+                await pilot.pause()
+                assert app.focused.id == expected, expected
+            await pilot.press("up")
+            await pilot.pause()
+            assert app.focused.id in ("top_a", "top_b")
+
+    asyncio.run(_run())
+
+
+def test_arrow_up_down_do_not_move_sideways_along_top_or_bottom_button_rows():
+    async def _run():
+        app = _ScrollFormApp()
+        async with app.run_test(size=(60, 15)) as pilot:
+            await pilot.pause()
+            # Top row: Up from second button must stay put, not step left to #top_a
+            app.query_one("#top_b").focus()
+            await pilot.pause()
+            await pilot.press("up")
+            await pilot.pause()
+            assert app.focused.id == "top_b"
+
+            # Bottom row: Down from first button must stay put, not step right to #close
+            app.query_one("#save").focus()
+            await pilot.pause()
+            await pilot.press("down")
+            await pilot.pause()
+            assert app.focused.id == "save"
+
+            # Left/Right still move along the horizontal row
+            await pilot.press("right")
+            await pilot.pause()
+            assert app.focused.id == "close"
+            await pilot.press("down")
+            await pilot.pause()
+            assert app.focused.id == "close"
+
+    asyncio.run(_run())
+
+
+class _SelectRowApp(ArrowKeysApp, App[None]):
+    CSS = "Horizontal { height: 3; } Button { width: 12; } Select { width: 20; }"
+
+    def compose(self) -> ComposeResult:
+        with Horizontal():
+            yield Button("Left", id="left")
+            yield Select([("One", "1"), ("Two", "2"), ("Three", "3")], value="1", id="sel")
+            yield Button("Right", id="right")
+
+
+def test_arrow_left_right_do_not_close_open_select_overlay():
+    async def _run():
+        app = _SelectRowApp()
+        async with app.run_test(size=(60, 15)) as pilot:
+            await pilot.pause()
+            sel = app.query_one("#sel", Select)
+            sel.focus()
+            await pilot.pause()
+
+            await pilot.press("enter")
+            await pilot.pause()
+            assert sel.expanded
+            assert isinstance(app.focused, SelectOverlay)
+
+            await pilot.press("left")
+            await pilot.pause()
+            assert sel.expanded
+            assert isinstance(app.focused, SelectOverlay)
+
+            await pilot.press("right")
+            await pilot.pause()
+            assert sel.expanded
+            assert isinstance(app.focused, SelectOverlay)
+
+            # Selecting an option still works and closes the overlay cleanly
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert not sel.expanded
+            assert sel.value == "2"
+            assert app.focused is sel
+
+            # Once closed, Left/Right move to neighboring buttons
+            await pilot.press("left")
+            await pilot.pause()
+            assert app.focused.id == "left"
+            await pilot.press("right", "right")
+            await pilot.pause()
+            assert app.focused.id == "right"
 
     asyncio.run(_run())
