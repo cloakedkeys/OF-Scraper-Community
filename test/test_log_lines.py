@@ -171,3 +171,22 @@ def test_log_once_logs_a_note_once_until_forgotten(shared_records):
     once.forget()
     once.log_once(logger, logging.INFO, "Metadata mode is on")
     assert len(_said(shared_records, "Metadata mode is on")) == 2
+
+
+def test_a_new_scrape_run_allows_once_notes_again(shared_records, monkeypatch, tmp_path):
+    import ofscraper.main.close.status_file as status_file
+    import ofscraper.scripts.runner as runner
+    from ofscraper.commands.utils.scrape_context import scrape_context_manager
+
+    monkeypatch.setenv("OFSC_STATUS_FILE", str(tmp_path / "status.json"))
+    try:
+        for _ in range(2):
+            with scrape_context_manager():
+                for _ in range(3):
+                    assert runner.script_ready(None, "naming script") is False
+    finally:
+        status_file.reset()
+    assert _said(shared_records, "Naming script is disabled") == [
+        "Naming script is disabled; skipping execution",
+        "Naming script is disabled; skipping execution",
+    ]
