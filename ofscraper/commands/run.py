@@ -51,6 +51,35 @@ def _options():
     return out
 
 
+def _option(options, key):
+    """the option a preset key names: block_ads or block-ads"""
+    return options.get(key) or options.get(str(key).replace("-", "_"))
+
+
+def _groups():
+    """{option name: names given together}: a range option such as --size
+    and the pair it fills (its ``fills``, e.g. size_min and size_max)"""
+    groups = {}
+    for param in _program().params:
+        members = {param.name, *(getattr(param, "fills", ()) or ())}
+        if len(members) > 1:
+            for member in members:
+                groups.setdefault(member, set()).update(members)
+    return groups
+
+
+def warnings(name, preset):
+    """a line for each key the preset can't apply: false for a flag that
+    has no --no-... side, which leaves it to config.json"""
+    options = _options()
+    out = []
+    for key, value in preset.items():
+        param = _option(options, key)
+        if value is False and param is not None and param.is_flag and not param.secondary_opts:
+            out.append(f'preset "{name}": "{key}": false can\'t turn this flag off; config.json decides')
+    return out
+
+
 def _long(opts):
     longs = [o for o in opts if o.startswith("--")]
     return (longs or opts)[0]
@@ -91,11 +120,11 @@ def preset_argv(name, preset):
     options = _options()
     argv = []
     for key, value in preset.items():
-        param = options.get(key)
+        param = _option(options, key)
         if param is None:
             raise PresetError(
                 f'preset "{name}": "{key}" isn\'t an option of ofscraper. Keys are'
-                " option names with _ for -, without the dashes: block_ads for"
+                " option names without the dashes: block_ads or block-ads for"
                 " --block-ads (ofscraper --help lists them)"
             )
         if param.name == "config":
@@ -121,14 +150,16 @@ def _given(argv):
 
 def resolve(name, presets, extra):
     """the command line for ``run NAME EXTRA``: the preset's options that
-    EXTRA doesn't give, then EXTRA"""
+    EXTRA doesn't give, then EXTRA. A range option and the pair it fills
+    count as one: EXTRA giving either replaces the preset's values for both."""
     if name not in presets:
         there = ", ".join(sorted(presets)) or "none"
         raise PresetError(f'no preset named "{name}" in config.json (presets: {there})')
     preset = presets[name]
     preset_argv(name, preset)  # every key is checked, also the ones replaced
-    given, options = _given(extra), _options()
-    kept = {key: value for key, value in preset.items() if options[key].name not in given}
+    given, options, groups = set(_given(extra)), _options(), _groups()
+    replaced = given.union(*(groups.get(n, ()) for n in given))
+    kept = {key: value for key, value in preset.items() if _option(options, key).name not in replaced}
     return [*preset_argv(name, kept), *extra]
 
 
@@ -152,6 +183,8 @@ def _list(presets):
         except PresetError as e:
             line = f"(can't be run: {e})"
         print(f"{name}: {line}")
+        for warning in warnings(name, presets[name]):
+            print(f"  warning: {warning}")
 
 
 def main(argv, start):
@@ -171,6 +204,8 @@ def main(argv, start):
     except (PresetError, OSError, ValueError) as e:
         print(f"ofscraper run: {e}", file=sys.stderr)
         return USAGE_ERROR
+    for warning in warnings(name, presets[name]):
+        print(f"ofscraper run: warning: {warning}", file=sys.stderr)
     saved = sys.argv
     # the run, and the processes it starts, read their options from sys.argv
     sys.argv = [saved[0], *resolved]

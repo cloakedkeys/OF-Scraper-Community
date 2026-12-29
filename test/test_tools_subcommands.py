@@ -6,9 +6,11 @@ import pathlib
 import subprocess
 import sys
 
+import click
 import pytest
 
 import ofscraper.__main__ as entrypoint
+import ofscraper.commands.run as run_cmd
 import ofscraper.commands.tools as tools
 import ofscraper.utils.args.parse.commands.main as main_cmd
 
@@ -224,6 +226,66 @@ def test_run_empty_presets_act_as_missing_ones(monkeypatch, tmp_path, capsys, pr
 
     assert run_preset(monkeypatch, ["daily", "--config", str(path)]) == (2, {})
     assert 'no preset named "daily" in config.json (presets: none)' in capsys.readouterr().err
+
+
+class RangeOption(click.Option):
+    """a range option such as --size, which fills a pair of options"""
+
+    def __init__(self, *args, fills=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fills = fills
+
+
+def range_program():
+    return click.Command(
+        "OF-Scraper",
+        params=[
+            click.Option(["--size-min", "size_min"]),
+            click.Option(["--size-max", "size_max"]),
+            RangeOption(["--size", "size"], fills=("size_min", "size_max")),
+            click.Option(["--nfo", "nfo"], is_flag=True),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("preset", "extra", "expected"),
+    [
+        ({"size_min": "10MB", "nfo": True}, ["--size", "50MB..1GB"], ["--nfo", "--size", "50MB..1GB"]),
+        ({"size": "50MB..1GB", "nfo": True}, ["--size-min", "10MB"], ["--nfo", "--size-min", "10MB"]),
+        ({"size_max": "1GB"}, ["--size-min", "10MB"], ["--size-min", "10MB"]),
+    ],
+    ids=["preset pair, range given", "preset range, pair given", "one of the pair given"],
+)
+def test_run_a_range_and_the_pair_it_fills_replace_each_other(monkeypatch, preset, extra, expected):
+    monkeypatch.setattr(run_cmd, "_program", range_program)
+
+    assert run_cmd.resolve("daily", {"daily": preset}, extra) == expected
+
+
+def test_run_preset_keys_may_use_dashes(monkeypatch, tmp_path):
+    config = write_presets(tmp_path, {"daily": {"block-ads": True, "mass-msg": False}})
+
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    assert code is None
+    assert seen["params"]["block_ads"] is True
+    assert seen["params"]["mass_msg"] is False
+
+
+def test_run_warns_about_a_flag_a_preset_cant_turn_off(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": {"nfo": False, "mass_msg": False}})
+
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    assert code is None
+    assert seen["params"]["nfo"] is False
+    err = capsys.readouterr().err
+    assert '"nfo": false can\'t turn this flag off' in err
+    assert "mass_msg" not in err  # --mass-skip turns it off
+
+    assert run_preset(monkeypatch, ["--list", "--config", str(config)])[0] == 0
+    assert 'warning: preset "daily": "nfo": false can\'t turn this flag off' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
