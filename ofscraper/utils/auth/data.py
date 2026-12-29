@@ -1,4 +1,14 @@
+import http.cookies
 import re
+import time
+
+# RFC 6265 token (cookie-name): US-ASCII printable chars excluding separators and CTLs.
+_COOKIE_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+# RFC 6265 cookie-value: *cookie-octet or DQUOTE *cookie-octet DQUOTE.
+_COOKIE_OCTET = r"\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E"
+_COOKIE_VALUE_RE = re.compile(rf"^(?:[{_COOKIE_OCTET}]+|\"[{_COOKIE_OCTET}]+\")$")
+_RESERVED_COOKIE_NAMES = frozenset(http.cookies.Morsel._reserved)
+_ONLYFANS_COOKIE_DOMAINS = frozenset({"onlyfans.com", ".onlyfans.com"})
 
 
 def get_session(auth):
@@ -58,19 +68,58 @@ def get_user_agent(auth):
     return fix_val(val)
 
 
+def _valid_cookie_name(name: str) -> bool:
+    return (
+        bool(_COOKIE_NAME_RE.fullmatch(name))
+        and name.lower() not in _RESERVED_COOKIE_NAMES
+    )
+
+
+def _valid_cookie_value(value: str) -> bool:
+    return bool(_COOKIE_VALUE_RE.fullmatch(value))
+
+
+def is_onlyfans_cookie_domain(domain) -> bool:
+    return isinstance(domain, str) and domain.strip().lower() in _ONLYFANS_COOKIE_DOMAINS
+
+
+def cookies_from_jar(jar, *, now=None) -> dict:
+    """Extract active OnlyFans cookies from a cookie jar, excluding other domains and expired cookies."""
+    current = time.time() if now is None else now
+    cookies = {}
+    for cookie in jar:
+        if not is_onlyfans_cookie_domain(getattr(cookie, "domain", None)):
+            continue
+        is_expired = getattr(cookie, "is_expired", None)
+        if callable(is_expired):
+            if is_expired(current):
+                continue
+        else:
+            expires = getattr(cookie, "expires", None)
+            if expires is not None and expires <= current:
+                continue
+        cookies[cookie.name] = cookie.value
+    return cookies
+
+
 def extra_cookies(raw_cookies):
-    """Non-core OnlyFans browser cookies, excluding sess/auth_id/auth_uid*."""
+    """Non-core OnlyFans browser cookies, excluding sess/auth_id/auth_uid* and invalid RFC 6265 entries."""
     if not isinstance(raw_cookies, dict):
         return {}
     out = {}
     for key, value in raw_cookies.items():
-        if not isinstance(key, str):
+        if not isinstance(key, str) or not isinstance(value, str):
             continue
-        name = fix_val(key)
-        if not name or name in {"sess", "auth_id", "auth_uid"} or name.startswith("auth_uid_"):
+        name = key.strip(" \t")
+        if (
+            not name
+            or name in {"sess", "auth_id", "auth_uid"}
+            or name.startswith("auth_uid_")
+            or not _valid_cookie_name(name)
+        ):
             continue
-        cleaned = fix_val(str(value)) if value is not None else ""
-        if cleaned:
+        cleaned = value.strip(" \t")
+        if _valid_cookie_value(cleaned):
             out[name] = cleaned
     return out
 

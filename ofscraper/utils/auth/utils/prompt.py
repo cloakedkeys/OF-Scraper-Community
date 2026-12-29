@@ -36,8 +36,8 @@ def browser_cookie_helper(auth, browserSelect):
         )
         return None
     try:
-        jar = loader(domain_name="onlyfans")
-        temp = {cookie.name: cookie.value for cookie in jar}
+        jar = loader(domain_name="onlyfans.com")
+        temp = auth_data.cookies_from_jar(jar)
     except Exception as e:
         log.debug(f"Browser cookie extraction failed for {browserSelect}: {type(e).__name__}")
         console.get_other_console().print(

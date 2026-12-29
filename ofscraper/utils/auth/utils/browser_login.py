@@ -276,9 +276,15 @@ async def _chromium(path, profile, page):
                 while True:
                     try:
                         jar = (await _call(ws, "Storage.getCookies")).get("cookies") or ()
+                        now = time.time()
                         cookies = {
                             c["name"]: c["value"] for c in jar
-                            if c["domain"].lstrip(".") == "onlyfans.com"
+                            if auth_data.is_onlyfans_cookie_domain(c.get("domain"))
+                            and not (
+                                isinstance(c.get("expires"), (int, float))
+                                and c["expires"] > 0
+                                and c["expires"] <= now
+                            )
                         }
                         # the page is only asked once, when the cookies say someone is
                         # logged in; 2FA and age checks can still change the cookies
@@ -435,7 +441,7 @@ def _firefox_cookies(profile) -> dict:
     if not file.is_file():
         return {}
     jar = browser_cookie3.firefox(cookie_file=str(file), domain_name="onlyfans.com")
-    return {c.name: c.value for c in jar}
+    return auth_data.cookies_from_jar(jar)
 
 
 def _firefox_token(profile):

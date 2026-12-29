@@ -49,6 +49,7 @@ def _make_auth_attempt(auth, browserSelect):
             style="yellow",
         )
         auth.update(prompts.auth_prompt(auth))
+        auth.pop("cookies", None)
     elif browserSelect.startswith(browser_login.CHOICE):
         auth = auth_prompt.browser_window_login(browserSelect.removeprefix(browser_login.CHOICE))
         if not auth:
