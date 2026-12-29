@@ -31,6 +31,7 @@ from textual.widgets import (
 
 from ofscraper.classes.table.sections.table import DataTableExtended
 from ofscraper.tui.arrow_keys import ArrowKeysApp
+from ofscraper.tui.errors import LogCrashesMixin, log_unexpected
 from ofscraper.tui.guard import require_tui
 from ofscraper.tui.run_config import MEDIATYPE_CHOICES
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
@@ -578,6 +579,9 @@ class ToolsDiagnosticsScreen(Screen[None]):
             except (OSError, ValueError, RuntimeError) as exc:
                 self._set_status("#td_maint_status", f"Merge failed: {exc}", level="error")
                 return
+            except Exception as exc:  # noqa: BLE001 - logged with its traceback by log_unexpected
+                self._set_status("#td_maint_status", log_unexpected("Merge", exc), level="error")
+                return
             self._set_status("#td_maint_status", "Merge Databases completed.", level="ok")
             self.query_one("#td_maint_output", Static).update("Merge Databases completed.")
             return
@@ -703,6 +707,9 @@ class ToolsDiagnosticsScreen(Screen[None]):
         except (OSError, ValueError, RuntimeError) as exc:
             self._set_status("#td_manual_status", f"Manual download failed: {exc}", level="error")
             return
+        except Exception as exc:  # noqa: BLE001 - logged with its traceback by log_unexpected
+            self._set_status("#td_manual_status", log_unexpected("Manual download", exc), level="error")
+            return
         self._set_status(
             "#td_manual_status",
             f"Completed manual download for {_plural(len(valid), 'URL')}.",
@@ -767,7 +774,7 @@ class ToolsDiagnosticsScreen(Screen[None]):
         self.dismiss(None)
 
 
-class ToolsDiagnosticsApp(ArrowKeysApp, App[None]):
+class ToolsDiagnosticsApp(LogCrashesMixin, ArrowKeysApp, App[None]):
     """Standalone Textual App hosting :class:`ToolsDiagnosticsScreen`."""
 
     CSS = TOOLS_SCREEN_CSS
