@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 
 import cloup as click
 
@@ -7,7 +8,7 @@ _UNITS = {
     "m": 60, "min": 60, "mins": 60, "minute": 60, "minutes": 60,
     "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
 }
-_PART = re.compile(r"\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*")
+_PART = re.compile(r"\s*(\d+(?:\.\d+)?)\s*([a-z]+)\s*", re.ASCII)
 
 
 class DurationType(click.ParamType):
@@ -25,13 +26,13 @@ class DurationType(click.ParamType):
                 self.fail(f"{value} is below 0", param, ctx)
             return value
         text = str(value).strip().lower()
-        if text.isdigit():
+        if text.isascii() and text.isdigit():
             return int(text)
-        total, end = 0.0, 0
+        total, end = Decimal(0), 0
         for match in _PART.finditer(text):
             if match.start() != end or match.group(2) not in _UNITS:
                 break
-            total += float(match.group(1)) * _UNITS[match.group(2)]
+            total += Decimal(match.group(1)) * _UNITS[match.group(2)]
             end = match.end()
         else:
             if end == len(text) and end and total == int(total):

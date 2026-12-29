@@ -84,6 +84,9 @@ def test_a_range_the_wrong_way_round_is_still_refused():
     ("1h 2m 3s", 3723),
     ("2 minutes", 120),
     ("1.5m", 90),
+    # exact whole-second decimals that IEEE-754 float misses (4.1 * 60 == 245.99999999999997)
+    ("4.1m", 246),
+    ("4.2m", 252),
 ])
 def test_length_takes_seconds_or_a_duration(value, seconds):
     from ofscraper.utils.args.parse.commands.main import program
@@ -92,14 +95,15 @@ def test_length_takes_seconds_or_a_duration(value, seconds):
     assert params["length_max"] == seconds
 
 
-def test_length_range_takes_durations():
+@pytest.mark.parametrize("value, expected", [("30s..10m", (30, 600)), ("30s..0s", (30, 0))])
+def test_length_range_takes_durations(value, expected):
     from ofscraper.utils.args.parse.commands.main import program
 
-    params, _ = program.main(args=["--length", "30s..10m"], standalone_mode=False)
-    assert (params["length_min"], params["length_max"]) == (30, 600)
+    params, _ = program.main(args=["--length", value], standalone_mode=False)
+    assert (params["length_min"], params["length_max"]) == expected
 
 
-@pytest.mark.parametrize("value", ["-5", "ten", "5x", "1.2s", ""])
+@pytest.mark.parametrize("value", ["-5", "ten", "5x", "1.2s", "0.11m", "", "²"])
 def test_length_refuses_what_isnt_a_duration(value):
     import click
 
@@ -109,6 +113,16 @@ def test_length_refuses_what_isnt_a_duration(value):
         program.main(args=["--length-min", value], standalone_mode=False)
 
 
+@pytest.mark.parametrize("value", [True, False])
+def test_duration_type_refuses_booleans(value):
+    import click
+
+    from ofscraper.utils.args.types.duration import DurationType
+
+    with pytest.raises(click.BadParameter):
+        DurationType().convert(value, None, None)
+
+
 @given(hours=st.integers(0, 99), minutes=st.integers(0, 59), seconds=st.integers(0, 59))
 @hypothesis_settings(max_examples=40, deadline=None)
 def test_a_duration_is_its_seconds(hours, minutes, seconds):
@@ -116,7 +130,6 @@ def test_a_duration_is_its_seconds(hours, minutes, seconds):
 
     text = f"{hours}h{minutes}m{seconds}s"
     assert DurationType().convert(text, None, None) == hours * 3600 + minutes * 60 + seconds
-    # the same as the number of seconds, and a bool is neither
     assert DurationType().convert(str(hours * 3600 + minutes * 60 + seconds), None, None) == DurationType().convert(
         text, None, None
     )
