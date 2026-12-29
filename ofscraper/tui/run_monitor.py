@@ -44,6 +44,7 @@ from ofscraper.tui.monitor_state import (
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
 from ofscraper.tui.theme import SHARED_TUI_CSS
 from ofscraper.tui.widgets import ConfirmModal, StatusBar
+from ofscraper.utils.logs.classes.classes import markup_text
 
 RUN_MONITOR_CSS = (
     SHARED_TUI_CSS
@@ -175,7 +176,8 @@ def _format_creator_status(status: str) -> Text:
 def _format_log_line(entry: LogEntry) -> Text:
     line = Text()
     line.append(f"[{entry.level}] ", style=_LOG_STYLES.get(entry.level, "white"))
-    line.append(entry.message)
+    # log messages carry Rich tags such as [bold]: show the styling, not the tags
+    line.append_text(markup_text(entry.message))
     return line
 
 
