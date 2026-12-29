@@ -58,6 +58,9 @@ class Area:
 
 async def get_posts(m, model_id, username, c=None, post_id=None):
     area = m.AREA
+    media_only = bool(
+        area.media_endpoint and area.media_next_endpoint and media_only_scan.enabled()
+    )
     after = incomplete.start_scan(
         model_id, area.api, await m.get_after(model_id, username)
     )
@@ -67,10 +70,15 @@ async def get_posts(m, model_id, username, c=None, post_id=None):
         splitArrays = await m.get_split_array(model_id, username, after)
         generators = m.get_tasks(splitArrays, c, model_id, username, after)
         data = await m.process_tasks_batch(generators)
-        incomplete.save_scan(model_id, area.api, after, username)
+        stopped = incomplete.save_scan(model_id, area.api, after, username)
+        if media_only:
+            media_only_scan.record_scan(model_id, area.api, after)
+        elif area.media_endpoint and not stopped:
+            media_only_scan.finish_full_scan(model_id, area.api, after)
     else:
         data = m.process_posts_as_individual(post_id, model_id)
-    m.update_check(data, model_id, after, area.api)
+    if not media_only:
+        m.update_check(data, model_id, after, area.api)
     return data
 
 
@@ -206,7 +214,7 @@ def get_tasks(scrape, splitArrays, c, model_id, username, after):
                     for ele in chunk
                 ],
                 is_last_chunk=is_final_chunk,
-                offset=is_first_chunk or is_final_chunk,
+                offset=True,
             )
         )
 
@@ -393,8 +401,12 @@ async def get_after(m, media, youngest_date, model_id, username):
     )
     if not missing:
         youngest = await youngest_date(model_id=model_id, username=username)
-        return date_or_2000(youngest)
-    return date_or_2000(pending.earliest_missing(missing))
+        after = date_or_2000(youngest)
+    else:
+        after = date_or_2000(pending.earliest_missing(missing))
+    if m.AREA.media_endpoint:
+        return media_only_scan.adjust_after(model_id, api, after)
+    return after
 
 
 def date_or_2000(value):

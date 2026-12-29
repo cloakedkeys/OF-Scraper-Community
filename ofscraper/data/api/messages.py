@@ -52,6 +52,7 @@ log = logging.getLogger("shared")
 @run
 @stop.fetching
 async def get_messages(model_id, username, c=None, post_id=None):
+    media_only = media_only_scan.enabled()
     after = incomplete.start_scan(model_id, API, await get_after(model_id, username))
 
     time_log(username, after)
@@ -60,7 +61,7 @@ async def get_messages(model_id, username, c=None, post_id=None):
     if len(post_id) == 0 or len(post_id) > of_env.getattr(
         "MAX_MESSAGES_INDIVIDUAL_SEARCH"
     ):
-        if media_only_scan.enabled():
+        if media_only:
             # /chats/{id}/media/ pages by an opaque nextLastId cursor rather
             # than message IDs, so scan sequentially from newest down to after.
             generators = [
@@ -77,11 +78,16 @@ async def get_messages(model_id, username, c=None, post_id=None):
             splitArrays, anchor_id = await get_split_array(model_id, username, after)
             generators = get_tasks(splitArrays, anchor_id, c, model_id, username, after)
         data = await process_tasks(generators)
-        incomplete.save_scan(model_id, API, after, username)
+        stopped = incomplete.save_scan(model_id, API, after, username)
+        if media_only:
+            media_only_scan.record_scan(model_id, API, after)
+        elif not stopped:
+            media_only_scan.finish_full_scan(model_id, API, after)
     else:
         data = await process_messages_as_individual(model_id, c)
 
-    update_check(data, model_id, after, API)
+    if not media_only:
+        update_check(data, model_id, after, API)
     return data
 
 
@@ -422,8 +428,10 @@ async def get_after(model_id, username):
     )
     if not missing:
         newest = await get_newest_message_date(model_id=model_id, username=username)
-        return max(float(newest or 0), arrow.get("2000").float_timestamp)
-    return max(pending.earliest_missing(missing), arrow.get("2000").float_timestamp)
+        after = max(float(newest or 0), arrow.get("2000").float_timestamp)
+    else:
+        after = max(pending.earliest_missing(missing), arrow.get("2000").float_timestamp)
+    return media_only_scan.adjust_after(model_id, API, after)
 
 
 def time_log(username, after):
