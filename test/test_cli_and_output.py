@@ -85,15 +85,17 @@ def test_help_lists_only_everyday_options_and_points_to_help_all(monkeypatch, ca
     for flag in ("--promo-price-min", "--naming-script", "--key-mode", "--textlength"):
         assert flag not in out, flag
     assert "ofscraper --help-all" in out
-    # the everyday commands, each once, with the short forms among them
+    # quick start and everyday commands come first, before options
+    assert "Quick start:" in out
+    assert out.index("Commands:") < out.index("What to scrape:")
     for command in ("download [CREATORS...]", "live [CREATORS...]", "run NAME", "manual", "check AREA", "db [TOOL]"):
         assert command in out, command
     assert "live_tui" not in out and "Database tools" not in out
-    # one name per option: the older spellings are only in --help-all
-    assert "-u, --usernames TEXT" in out and "--username," not in out
+    # one canonical name per option: older spellings are only in --help-all
+    assert "-u, --usernames NAMES" in out and "--username," not in out
     # --date covers --after and --before
-    assert "--date" in out and "--after" not in out.replace("(sets --after", "")
-    assert out.count("\n") < _help_output(monkeypatch, capsys, "--help-all").count("\n") / 3
+    assert "--date" in out and "--after" not in out and "--before" not in out
+    assert out.count("\n") < _help_output(monkeypatch, capsys, "--help-all").count("\n") / 4
 
 
 def test_help_all_lists_every_option(monkeypatch, capsys):
