@@ -438,6 +438,37 @@ def test_run_turns_off_a_flag_config_json_turns_on(monkeypatch, tmp_path, capsys
     assert "warning" not in capsys.readouterr().err
 
 
+def test_run_accepts_secondary_flag_names_in_presets(monkeypatch, tmp_path):
+    config = write_presets(tmp_path, {"daily": {"truncate": True, "no-nfo": True}})
+
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    assert code is None
+    assert seen["params"]["original"] is False
+    assert seen["params"]["nfo"] is False
+    assert "--truncate" in seen["argv"] and "--no-nfo" in seen["argv"]
+
+    # CLI flag overrides the preset's secondary flag key
+    code, seen = run_preset(monkeypatch, ["daily", "--config", str(config), "--original"])
+    assert code is None
+    assert seen["params"]["original"] is True
+    assert "--truncate" not in seen["argv"]
+
+
+def test_run_still_warns_about_remaining_one_way_config_flags(monkeypatch, tmp_path, capsys):
+    config = write_presets(tmp_path, {"daily": {"no_auto_resume": False, "dry_run": False}})
+
+    code, _ = run_preset(monkeypatch, ["daily", "--config", str(config)])
+
+    assert code is None
+    err = capsys.readouterr().err
+    assert '"no_auto_resume": false can\'t turn this flag off' in err
+    assert "dry_run" not in err
+
+    assert run_preset(monkeypatch, ["--list", "--config", str(config)])[0] == 0
+    assert 'warning: preset "daily": "no_auto_resume": false can\'t turn this flag off' in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "lead",
     [["--config", "{path}"], ["--config={path}"], ["-cg", "{path}"]],
