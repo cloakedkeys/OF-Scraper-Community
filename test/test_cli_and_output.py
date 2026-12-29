@@ -16,6 +16,14 @@ import ofscraper.utils.args.main as args_main
     [
         (["--action", "download", "--bogus-flag"], "No such option"),
         (["--action", "download", "--after", "13/01/2021"], "isn't a date"),
+        (["--after", "abc"], "isn't a date"),
+        (["--before", "3 lightyears ago"], "isn't a date"),
+        (["--length-min", "abc"], "'abc' is not a valid integer"),
+        # a size humanfriendly can't read was a traceback
+        (["--size-min", "abc"], "Invalid value for '-sm' / '--size-min': 'abc' isn't a size"),
+        (["--size-max", "ten"], "'ten' isn't a size"),
+        (["--download-limit", "fast"], "'fast' isn't a size"),
+        (["db", "--size-min", "abc"], "'abc' isn't a size"),
     ],
 )
 def test_usage_error_prints_a_message_and_exits_2(monkeypatch, capsys, argv, message):
@@ -27,6 +35,90 @@ def test_usage_error_prints_a_message_and_exits_2(monkeypatch, capsys, argv, mes
     err = capsys.readouterr().err
     assert "Usage:" in err
     assert message in err
+
+
+# ----------------------------------------------------------------------
+# --help lists the everyday options; --help-all lists every option.
+# ----------------------------------------------------------------------
+
+EVERYDAY_FLAGS = [
+    "--action", "--usernames", "--posts", "--mediatype", "--after", "--before", "--date",
+    "--site", "--profile", "--config", "--dry-run", "--daemon", "--live",
+    "--live-watch", "--nfo", "--block-ads", "--log", "--output", "--no-rich",
+    "--version", "-h, --help ", "--help-all",
+]
+
+
+def _help_output(monkeypatch, capsys, *argv):
+    monkeypatch.setattr(sys, "argv", ["OF-Scraper", *argv])
+    with pytest.raises(SystemExit) as exit_info:
+        args_main.parse_args()
+    assert exit_info.value.code in (None, 0)
+    return capsys.readouterr().out
+
+
+def _visible_flags(command):
+    """Every option the command shows in its help, by its first long name."""
+    import click
+
+    return [
+        next((o for o in p.opts if o.startswith("--")), p.opts[0])
+        for p in command.params
+        if isinstance(p, click.Option) and not p.hidden
+    ]
+
+
+def test_help_lists_only_everyday_options_and_points_to_help_all(monkeypatch, capsys):
+    out = _help_output(monkeypatch, capsys, "--help")
+    for flag in EVERYDAY_FLAGS:
+        assert flag in out, flag
+    for flag in ("--promo-price-min", "--naming-script", "--key-mode", "--textlength"):
+        assert flag not in out, flag
+    assert "ofscraper --help-all" in out
+    # commands and offline tools are still listed
+    assert "manual" in out and "Offline tools" in out
+    assert out.count("\n") < _help_output(monkeypatch, capsys, "--help-all").count("\n") / 3
+
+
+def test_help_all_lists_every_option(monkeypatch, capsys):
+    out = _help_output(monkeypatch, capsys, "--help-all")
+    flags = _visible_flags(args_main.main.program)
+    assert len(flags) > 100
+    for flag in flags:
+        assert flag in out, flag
+    assert "Offline tools" in out
+
+
+def test_options_left_out_of_help_still_parse():
+    params, _ = args_main.main.program.main(
+        args=["--promo-price-min", "5", "--textlength", "40"],
+        standalone_mode=False,
+        prog_name="OF-Scraper",
+    )
+    assert params["promo_price_min"] == 5
+    assert params["textlength"] == 40
+    assert "help_all" not in params
+
+
+def test_subcommand_help_still_lists_all_its_options(monkeypatch, capsys):
+    out = _help_output(monkeypatch, capsys, "manual", "--help")
+    manual = args_main.main.program.commands["manual"]
+    for flag in _visible_flags(manual):
+        assert flag in out, flag
+    assert "--help-all" not in out
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_bool_is_not_a_size(value):
+    # bool is an int subclass: True would have been a size of 1 byte
+    import click
+
+    from ofscraper.utils.args.types.size import SizeType
+
+    with pytest.raises(click.BadParameter, match="isn't a size"):
+        SizeType().convert(value, None, None)
+    assert SizeType().convert(2048, None, None) == 2048
+
 
 # ----------------------------------------------------------------------
 # From test_output_level_quiet.py

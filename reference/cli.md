@@ -37,7 +37,7 @@ Every command and option the CLI accepts. Built from the click program in `ofscr
 
 | Command | Summary |
 |---|---|
-| [Main program (no command)](#main-program-no-command) (122 options) | OF-Scraper Options |
+| [Main program (no command)](#main-program-no-command) (123 options) | OF-Scraper Options |
 | [`manual`](#manual) (58 options) | Manually download media by providing a list of URLs or IDs |
 | [`msg_check`](#msg_check) (56 options) | Produces a media table from messages with filterable entries and quick downloads |
 | [`story_check`](#story_check) (54 options) | Produces a media table from stories and highlights with filterable entries and quick downloads |
@@ -64,7 +64,7 @@ Run `OF-Scraper [OPTIONS] [COMMAND] [COMMAND OPTIONS]`.
 
 ### Main program (no command)
 
-**Options:** 122 · **`--help` summary:** OF-Scraper Options
+**Options:** 123 · **`--help` summary:** OF-Scraper Options
 
 Runs when no subcommand is given. The entry point is `ofscraper/__main__.py`. Then `Manager.pick()` calls `commands/scraper/scraper.main()`, which cleans temp files and the database and checks the CDM. After that, the run goes one of these ways:
 
@@ -435,17 +435,17 @@ Turns `download_options.auto_resume` off for the run.
 
 **Dest:** `no_auto_resume` · **Defined in:** `ofscraper/utils/args/parse/arguments/download.py`
 
-#### `--downloadbars`
+#### `--download-bars`
 
-**Also:** `-db`, `--download-bars`, `--download-bar` · **Type:** flag · **Default:** off · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `advanced_options.downloadbars`
+**Also:** `-db`, `--downloadbars`, `--download-bar` · **Type:** flag · **Default:** off · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `advanced_options.downloadbars`
 
 Show individual download progress bars
 
 **Dest:** `downloadbars` · **Defined in:** `ofscraper/utils/args/parse/arguments/download.py`
 
-#### `--downloadsem`
+#### `--download-sem`
 
-**Also:** `-sd`, `--downloadsems`, `--download-sems`, `--download-sem`, `--sems`, `--sem` · **Type:** integer range · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
+**Also:** `-sd`, `--downloadsem`, `--downloadsems`, `--download-sems`, `--sems`, `--sem` · **Type:** integer range · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_sems`
 
 Number of downloads at the same time (overrides performance_options.download_sems).
 
@@ -453,7 +453,7 @@ Number of downloads at the same time (overrides performance_options.download_sem
 
 #### `--download-limit`
 
-**Also:** `-dl` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
+**Also:** `-dl` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `performance_options.download_limit`
 
 Maximum download speed per second. Accepts a human-readable size ('10MB') or bytes per second.
 
@@ -503,9 +503,9 @@ The lowest video quality to accept. The smallest available quality at or above i
 
 **Dest:** `quality` · **Defined in:** `ofscraper/utils/args/parse/arguments/media_content.py`
 
-#### `--mediatype`
+#### `--media-type`
 
-**Also:** `-mt`, `--mediatypes`, `--media-types`, `--media-type` · **Type:** one of `Videos`, `Audios`, `Images`; repeatable · **Default:** `[]` · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `download_options.filter`
+**Also:** `-mt`, `--mediatype`, `--mediatypes`, `--media-types` · **Type:** one of `Videos`, `Audios`, `Images`; repeatable · **Default:** `[]` · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `download_options.filter`
 
 Filter by media type (Videos, Audios, Images)
 
@@ -523,7 +523,7 @@ Each end is read as `--size-min` and `--size-max` read it, and either end can be
 
 #### `--size-max`
 
-**Also:** `-sx` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
+**Also:** `-sx` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_max`
 
 Filter out files larger than the given size (bytes or human-readable, e.g., 10mb)
 
@@ -531,7 +531,7 @@ Filter out files larger than the given size (bytes or human-readable, e.g., 10mb
 
 #### `--size-min`
 
-**Also:** `-sm` · **Type:** text, parsed by `parse_size` · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
+**Also:** `-sm` · **Type:** size · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata`, `db` · **Config fallback:** `content_filter_options.file_size_min`
 
 Filter out files smaller than the given size (bytes or human-readable, e.g., 10mb)
 
@@ -693,9 +693,9 @@ Character to replace spaces with
 
 **Dest:** `space_replacer` · **Defined in:** `ofscraper/utils/args/parse/arguments/file.py`
 
-#### `--textlength`
+#### `--text-length`
 
-**Also:** `-tl` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `file_options.textlength`
+**Also:** `-tl`, `--textlength` · **Type:** integer · **Default:** none · **Commands:** main program, `manual`, `msg_check`, `story_check`, `paid_check`, `post_check`, `metadata` · **Config fallback:** `file_options.textlength`
 
 Max length of text, in letters or words (see --text-type)
 
@@ -1043,17 +1043,17 @@ Select which usernames to exclude (name,name2). Has preference over --username. 
 
 **Dest:** `excluded_username` · **Defined in:** `ofscraper/utils/args/parse/arguments/user_select.py`
 
-#### `--user_list`
+#### `--user-list`
 
-**Also:** `-ul`, `--user-list`, `--userlist`, `--userlists`, `--user-lists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_user_list`
+**Also:** `-ul`, `--user_list`, `--userlist`, `--userlists`, `--user-lists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_user_list`
 
 Filter by userlist. Note: the lists 'ofscraper.main', 'ofscraper.expired', and 'ofscraper.active' are reserved and should not be the name of any list you have on OnlyFans or Fansly (on Fansly, a list is matched by its name, case ignored)
 
 **Dest:** `userlist` · **Defined in:** `ofscraper/utils/args/parse/arguments/user_select.py`
 
-#### `--black_list`
+#### `--black-list`
 
-**Also:** `-bl`, `--black-lists`, `--blacklist`, `--blacklists`, `--black-list` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_black_list`
+**Also:** `-bl`, `--black_list`, `--black-lists`, `--blacklist`, `--blacklists` · **Type:** text; repeatable · **Default:** none · **Commands:** main program, `metadata`, `db`, `live_tui` · **Config fallback:** `advanced_options.default_black_list`
 
 Remove all users from selected list. Note: the lists 'ofscraper.main', 'ofscraper.expired', and 'ofscraper.active' are reserved and should not be the name of any list you have on OnlyFans or Fansly (on Fansly, a list is matched by its name, case ignored)
 
@@ -1442,6 +1442,16 @@ Copy a user_data.db file (such as the one Merge Databases writes), or a folder o
 **Dest:** `migrate_sqlite_to_postgres` · **Defined in:** `ofscraper/utils/args/parse/arguments/advanced_program.py`
 
 ### Other options
+
+#### `--help-all`
+
+**Type:** flag · **Default:** off · **Commands:** main program
+
+Show every option and exit.
+
+Plain `--help` lists only the everyday options. Commands such as `manual` and `db` always list all of theirs.
+
+**Dest:** `help_all` · **Defined in:** `ofscraper/utils/args/parse/commands/main.py`
 
 #### `--force`
 
