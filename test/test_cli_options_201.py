@@ -412,3 +412,26 @@ def test_set_never_reaches_config_json(monkeypatch, tmp_path):
     written = json.loads(path.read_text(encoding="utf-8"))
     assert written["download_options"]["nfo"] is False
     assert written["file_options"]["date"] == "MM-DD-YYYY"
+
+
+def test_saving_a_config_menu_section_keeps_set_out_of_config_json(monkeypatch, tmp_path):
+    import ofscraper.utils.config.data as config_data
+    import ofscraper.utils.config.menu as config_menu
+
+    path = tmp_path / "config.json"
+    monkeypatch.setattr(common_paths, "get_config_path", lambda *a, **k: path)
+    config_file.make_config()
+    args = AutoDotDict(_parse(["--set", "download_options.nfo=true"]))
+    args.command = "OF-Scraper"
+    monkeypatch.setattr(global_args, "args", args)
+    monkeypatch.setattr(settings.read_args, "retriveArgs", lambda *a, **k: args)
+    assert config_data.get_nfo() is True  # the run sees --set
+
+    def section():
+        # a menu section: each answer defaults to what the getter reads,
+        # and the whole section is saved
+        return {"download_options": {**config_file.open_config()["download_options"], "nfo": config_data.get_nfo()}}
+
+    config_menu.run_config_section(section)
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["download_options"]["nfo"] is False
