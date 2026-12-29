@@ -517,7 +517,7 @@ Filter by media type (Videos, Audios, Images)
 
 Keep files in this size range, e.g. 10mb..1gb; either end can be left out (sets --size-min and --size-max)
 
-Each end is read as `--size-min` and `--size-max` read it, and either end can be left out (`10mb..`, `..1gb`). A left-out end is unset, so `content_filter_options.file_size_min` or `file_size_max` still applies; `0` means no limit. Using it with `--size-min` or `--size-max` is an error.
+Each end is read as `--size-min` and `--size-max` read it, and either end can be left out (`10mb..`, `..1gb`). A left-out end is unset, so `content_filter_options.file_size_min` or `file_size_max` still applies; `0` means no limit. Using it with `--size-min` or `--size-max` is an error. So is a first end bigger than the last; equal ends are fine.
 
 **Dest:** `size`
 
@@ -543,7 +543,7 @@ Filter out files smaller than the given size (bytes or human-readable, e.g., 10m
 
 Keep videos in this duration range in seconds, e.g. 30..600; either end can be left out (sets --length-min and --length-max)
 
-Each end is read as `--length-min` and `--length-max` read it, and either end can be left out (`30..`, `..600`). A left-out end is unset, so `content_filter_options.length_min` or `length_max` still applies; `0` means no limit. Using it with `--length-min` or `--length-max` is an error.
+Each end is read as `--length-min` and `--length-max` read it, and either end can be left out (`30..`, `..600`). A left-out end is unset, so `content_filter_options.length_min` or `length_max` still applies; `0` means no limit. Using it with `--length-min` or `--length-max` is an error. So is a first end bigger than the last; equal ends are fine.
 
 **Dest:** `length`
 
@@ -617,7 +617,7 @@ Only download found files with media ids not present for the current model in th
 
 Process media from posts in this date range, e.g. 2024-01-01..2024-06-30; either end can be left out (sets --after and --before)
 
-Each end is read as `--after` and `--before` read it, and either end can be left out (`2024-01-01..`, `..2024-06-30`). A left-out end is the same as leaving out its option. Using it with `--after` or `--before` is an error.
+Each end is read as `--after` and `--before` read it, and either end can be left out (`2024-01-01..`, `..2024-06-30`). A left-out end is the same as leaving out its option. Using it with `--after` or `--before` is an error. So is a first date later than the last; the same date twice is fine.
 
 **Dest:** `date`
 

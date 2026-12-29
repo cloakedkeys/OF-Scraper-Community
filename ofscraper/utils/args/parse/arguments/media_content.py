@@ -176,6 +176,7 @@ date_range_option = range_option(
     "after",
     "before",
     text="Process media from posts in this date range, e.g. 2024-01-01..2024-06-30; either end can be left out (sets --after and --before)",
+    bigger="is later than",
 )
 
 redownload_option = click.option(

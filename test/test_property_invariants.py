@@ -660,14 +660,33 @@ def test_range_parses_like_the_min_and_max_options(case):
         old += [low_flag, low]
     if high is not None:
         old += [high_flag, high]
-    new = _cli([flag, f"{low or ''}..{high or ''}"])
     old = _cli(old)
+    value = f"{low or ''}..{high or ''}"
+    if low is not None and high is not None and old[names[0]] > old[names[1]]:
+        # a range whose ends are the wrong way round is refused; the old
+        # options still take them
+        with pytest.raises(click.BadParameter, match=f"{re.escape(low)} is .* {re.escape(high)}"):
+            _cli([flag, value])
+        return
+    new = _cli([flag, value])
     for name in names:
         if name == "before" and high is None:
             # with no end date, --before is a few days from now: just later
             assert new[name] > arrow.now() and old[name] > arrow.now()
         else:
             assert new[name] == old[name], name
+
+
+@pytest.mark.parametrize("flag, value, message", [
+    ("--size", "2GB..1GB", "2GB is bigger than 1GB"),
+    ("--length", "90..30", "90 is bigger than 30"),
+    ("--date", "2024-02-01..2024-01-01", "2024-02-01 is later than 2024-01-01"),
+])
+def test_range_with_its_ends_reversed_is_a_usage_error(flag, value, message):
+    with pytest.raises(click.BadParameter, match=message):
+        _cli([flag, value])
+    low, high = value.split("..")
+    _cli([flag, f"{low}..{low}"])  # equal ends are fine
 
 
 @FAST_SETTINGS

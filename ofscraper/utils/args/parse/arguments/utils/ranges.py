@@ -33,8 +33,11 @@ def _conflict(ctx, range_name, end_name):
     raise click.UsageError(f"{range_flag} can't be used with {end_flag}", ctx=ctx)
 
 
-def range_option(name, low, high, text):
-    """A ``--name MIN..MAX`` option setting the ``low`` and ``high`` params."""
+def range_option(name, low, high, text, bigger="is bigger than"):
+    """A ``--name MIN..MAX`` option setting the ``low`` and ``high`` params.
+
+    ``bigger`` words the error for a range whose ends are the wrong way round.
+    """
 
     def callback(ctx, param, value):
         if value is None:
@@ -52,6 +55,9 @@ def range_option(name, low, high, text):
             part = part.strip()
             end_param, _ = _flag(ctx, end)
             bounds[end] = end_param.type.convert(part, param, ctx) if part else None
+        if None not in bounds.values() and bounds[low] > bounds[high]:
+            first, last = (p.strip() for p in parts)
+            raise click.BadParameter(f"{first} {bigger} {last}", ctx, param)
         _ranges(ctx)[name] = bounds
         return None
 
