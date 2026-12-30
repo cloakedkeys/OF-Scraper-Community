@@ -53,6 +53,18 @@ HOME_SHELL_CSS = (
     layout: vertical;
 }
 
+#home_ascii_banner {
+    height: auto;
+    width: 100%;
+    color: $primary;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#home_ascii_banner.-hidden {
+    display: none;
+}
+
 #home_title {
     height: auto;
     text-style: bold;
@@ -152,6 +164,20 @@ HOME_SHELL_CSS = (
     margin: 0;
 }
 """
+)
+
+
+_WORKSPACE_ASCII_BANNER = "\n".join(
+    [
+        r" _______  _______         _______  _______  _______  _______  _______  _______  _______",
+        r"(  ___  )(  ____ \       (  ____ \(  ____ \(  ____ )(  ___  )(  ____ )(  ____ \(  ____ )",
+        r"| (   ) || (    \/       | (    \/| (    \/| (    )|| (   ) || (    )|| (    \/| (    )|",
+        r"| |   | || (__     _____ | (_____ | |      | (____)|| (___) || (____)|| (__    | (____)|",
+        r"| |   | ||  __)   (_____)(_____  )| |      |     __)|  ___  ||  _____)|  __)   |     __)",
+        r"| |   | || (                   ) || |      | (\ (   | (   ) || (      | (      | (\ (",
+        r"| (___) || )             /\____) || (____/\| ) \ \__| )   ( || )      | (____/\| ) \ \__",
+        r"(_______)|/              \_______)(_______/|/   \__/|/     \||/       (_______/|/   \__/",
+    ]
 )
 
 
@@ -312,6 +338,7 @@ class HomeScreen(Screen[ShellAction]):
         yield StatusBar(self._snapshot_loader())
 
         with VerticalScroll(id="home_root"):
+            yield Static(_WORKSPACE_ASCII_BANNER, id="home_ascii_banner", markup=False)
             yield Static("OF-Scraper Workspace", id="home_title")
             yield Static("Choose a workspace.", id="home_subtitle")
             banner_cls = "-error" if self._initial_banner_error else ""
@@ -348,7 +375,9 @@ class HomeScreen(Screen[ShellAction]):
         yield ResponsiveFooter()
 
     def on_mount(self) -> None:
-        self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))
+        width = self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH)
+        height = self.size.height or (self.app.size.height if self.app else 0)
+        self._sync_compact(width, height)
         if self._update_checker is not None:
             self._check_for_update()
         if self._start_workspace == "scrape":
@@ -391,12 +420,14 @@ class HomeScreen(Screen[ShellAction]):
         self.action_open_scrape()
 
     def on_resize(self, event: Resize) -> None:
-        self._sync_compact(event.size.width)
+        self._sync_compact(event.size.width, event.size.height)
 
-    def _sync_compact(self, width: int) -> None:
+    def _sync_compact(self, width: int, height: int = 0) -> None:
         grid = self.query_one("#home_nav_grid", Grid)
         grid.set_class(0 < width < COMPACT_WIDTH, "-compact")
         self.query_one("#home_footer_bar").set_class(0 < width < 70, "-narrow")
+        hide_ascii = (0 < width < 96) or (0 < height < 30)
+        self.query_one("#home_ascii_banner").set_class(hide_ascii, "-hidden")
 
     def _set_banner(self, message: str, *, error: bool = False) -> None:
         banner = self.query_one("#home_banner", Static)
