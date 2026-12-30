@@ -87,6 +87,5 @@ def get_ad_key_words():
         r"(?:make|made|start|started|join|joined|create|created|open|opened|get|got)\s+"
         r"(?:an?\s+)?(?:of|onlyfans|fansly)\b"
         r"|\btip\s+\$\d+[^.\n]{0,80}\bwin\s+(?:a|an)\b|\bcock\s+rates?\b"
-        r"|\bunlock\b[^.\n]{0,60}\bfor\s+free\b"
-        r"|\b(?:customs?|menu|tip\s+menu|vip|client|fan|buyer)\s+reviews?\b)"
+        r"|\bunlock\b[^.\n]{0,60}\bfor\s+free\b|\breviews?\b)"
     )
