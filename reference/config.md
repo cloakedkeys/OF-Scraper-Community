@@ -359,7 +359,7 @@ When true, posts whose text matches a built-in advertising regex (#ad, giveaway,
 
 **Default:** `false` · **Read by:** `get_block_sticker_ads()` in `ofscraper/utils/config/data.py`
 
-Opt-in visual check that skips free downloaded images overlaid with a tilted white-pill @username promo sticker (uses optional tesseract OCR when installed to keep the creator's own handle).
+Opt-in check that skips free downloaded images that are ads. Without tesseract OCR it finds tilted white-pill @username promo stickers and light screenshots of text. With tesseract installed it also reads each free image and skips those with a menu ("tip menu", "special menu"), the `block_ads` wording, or two of: premade, customs, "ask me"/"DM me"; and it keeps stickers with the creator's own handle. A creator's own menus are skipped too. A skipped image is marked as a permanent skip.
 
 ### `content_filter_options.block_blurred_previews`
 

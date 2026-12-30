@@ -359,6 +359,12 @@ class Post(base.base):
         return float(self._data.price or 0)
 
     @property
+    def free(self):
+        """Whether this has no price and isn't a purchase, which may come
+        without its price."""
+        return not self.price and not self._purchased and self.responsetype != "Paid"
+
+    @property
     def paid(self):
         return bool(
             self._data.is_open
