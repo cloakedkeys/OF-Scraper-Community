@@ -74,3 +74,43 @@ def test_update_check_failure_does_not_stop_the_run(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger="shared"):
         logs.print_latest_version()
     assert "new version" not in caplog.text
+
+
+def test_print_start_values_does_not_block_on_network(monkeypatch):
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_notices():
+        started.set()
+        release.wait(timeout=5)
+
+    monkeypatch.setattr(logs, "print_system_log", lambda *a, **k: None)
+    monkeypatch.setattr(logs, "print_args", lambda: None)
+    monkeypatch.setattr(logs, "print_config", lambda: None)
+    monkeypatch.setattr(logs, "_check_online_notices", slow_notices)
+
+    logs.printStartValues()
+    assert started.wait(timeout=2)
+    release.set()
+
+
+def test_startup_banner_prints_on_tty_and_stays_quiet_for_help_or_json(monkeypatch, capsys):
+    import sys
+
+    import ofscraper.__main__ as main_mod
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    main_mod._print_startup_banner([])
+    assert "Starting OF-Scraper" in capsys.readouterr().out
+
+    main_mod._print_startup_banner(["--help"])
+    assert capsys.readouterr().out == ""
+
+    main_mod._print_startup_banner(["--dry-run-json=out.json"])
+    assert capsys.readouterr().out == ""
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    main_mod._print_startup_banner([])
+    assert capsys.readouterr().out == ""

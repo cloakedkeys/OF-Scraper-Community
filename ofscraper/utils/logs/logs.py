@@ -3,7 +3,7 @@ import platform
 import re
 import ssl
 import sys
-import time
+import threading
 import traceback
 
 import certifi
@@ -19,10 +19,7 @@ import ofscraper.utils.system.system as system
 from ofscraper.__version__ import __dist_name__, __version__
 
 
-def printStartValues():
-    print_system_log()
-    print_args()
-    print_config()
+def _check_online_notices():
     log = logging.getLogger("shared")
     try:
         print_start_message()
@@ -30,7 +27,19 @@ def printStartValues():
     except Exception as e:
         log.debug(f"Error while printing start values: {e}")
         log.debug(traceback.format_exc())
-    time.sleep(3)
+
+
+def printStartValues():
+    print_system_log()
+    print_args()
+    print_config()
+    # Fetch remote notice + PyPI update check in the background so startup
+    # doesn't block waiting on network I/O or a sleep.
+    threading.Thread(
+        target=_check_online_notices,
+        name="ofscraper-startup-notices",
+        daemon=True,
+    ).start()
 
 
 def printEndValues():
