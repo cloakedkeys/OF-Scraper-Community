@@ -148,6 +148,7 @@ def _nearest(
 class ArrowKeysApp(App):
     """List this before ``App`` in an OF-Scraper app's bases."""
 
+    ENABLE_COMMAND_PALETTE = False
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding(key, f"arrow_focus('{key}')", show=False, priority=True) for key in _ARROWS
     ]
