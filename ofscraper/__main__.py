@@ -43,7 +43,10 @@ def _print_startup_banner(args: list[str]) -> None:
         return
     if any(a.split("=", 1)[0] in _QUIET_BANNER_FLAGS for a in args):
         return
-    print(f"{_BANNER}\nStarting OF-Scraper {__version__}...", flush=True)
+    from rich.console import Console
+
+    Console().print(_BANNER)
+    print(f"Starting OF-Scraper {__version__}...", flush=True)
     _banner_printed = True
 
 # the global options that take a value ("Program Options"), which may come
