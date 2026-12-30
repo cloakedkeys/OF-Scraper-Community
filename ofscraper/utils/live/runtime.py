@@ -230,7 +230,6 @@ class LiveWatcher:
         self.once = once
         self.site = site
         self.chat_enabled = bool(chat_enabled)
-        self._chat_listeners = []
         self.include_following = None if include_following is None else bool(include_following)
         self.extra_usernames = (
             None
@@ -285,18 +284,8 @@ class LiveWatcher:
         elif self._wake is not None:
             self._wake.set()
 
-    def add_chat_listener(self, fn):
-        if fn not in self._chat_listeners:
-            self._chat_listeners.append(fn)
-
-    def remove_chat_listener(self, fn):
-        if fn in self._chat_listeners:
-            self._chat_listeners.remove(fn)
-
     def set_chat_enabled(self, enabled: bool):
         self.chat_enabled = bool(enabled)
-        for fn in list(self._chat_listeners):
-            fn(self.chat_enabled)
 
     def set_max_concurrent(self, value: int):
         self.max_concurrent = max(1, int(value or 1))

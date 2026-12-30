@@ -171,19 +171,7 @@ class _Recorded:
         # alongside joining, which it mustn't hold up
         self._asked = asyncio.ensure_future(self._ask())
         self._latest = {}
-        self._following = None
         self._looking = asyncio.ensure_future(self._keep_looking())
-
-    def attach_chat(self, chat) -> None:
-        """Start following chat on an already-running recording."""
-        if self._chat is not None or chat is None:
-            return
-        self._chat = chat
-        if self._latest:
-            self._chat.details(self._latest)
-        if not self._looking.done():
-            self._looking.cancel()
-            self._looking = asyncio.ensure_future(self._keep_looking())
 
     async def details(self) -> dict:
         return await self._asked
@@ -205,17 +193,17 @@ class _Recorded:
         return now
 
     async def _keep_looking(self):
+        following = None
         try:
             stream_id = (await self.details()).get("id")
             if self._chat and stream_id:
-                self._following = asyncio.create_task(self._chat.follow(self._session, stream_id))
+                following = asyncio.create_task(self._chat.follow(self._session, stream_id))
             while True:
                 await asyncio.sleep(live_chat.LOOK_EVERY if self._chat else _LOOK_EVERY)
                 await self._look()
         finally:
-            if self._following:
-                self._following.cancel()
-                self._following = None
+            if following:
+                following.cancel()
 
     def ended(self, when: float):
         """The last picture or sound came then; the recorder waited for more after it."""
@@ -802,29 +790,14 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                         chat = live_chat.StreamChat(stream["accountId"], stream["username"], auth.get("auth_id"),
                                                    shown=bool(opts.get("view") or opts.get("tui")))
                     recorded = _Recorded(checks, stream["username"], chat)
-
-                    def _on_chat_toggle(enabled: bool, _rec=recorded, _stream=stream, _auth=auth):
-                        if enabled and _rec._chat is None:
-                            new_chat = live_chat.StreamChat(
-                                _stream["accountId"],
-                                _stream["username"],
-                                _auth.get("auth_id"),
-                                shown=bool(opts.get("view") or opts.get("tui")),
-                            )
-                            _rec.attach_chat(new_chat)
-
-                    if hasattr(watcher, "add_chat_listener"):
-                        watcher.add_chat_listener(_on_chat_toggle)
                     try:
                         with site_socket.also(handlers, chat.handlers() if chat else {}):
                             files = await record_stream(stream, stop_event, auth, recorded, chat)
-                        if chat is None and recorded._chat is not None:
-                            await recorded._chat.last_look()
                         if files:
                             saved += files
                             # alongside: the next stream may be on already
                             saving.append(asyncio.ensure_future(
-                                recorded.save(stream["accountId"], files, stop_event.is_set(), recorded._chat)))
+                                recorded.save(stream["accountId"], files, stop_event.is_set(), chat)))
                     except Exception as e:
                         if not saved:
                             raise
@@ -832,8 +805,6 @@ async def run(watch: bool, stop: asyncio.Event | None = None):
                         log.debug(f"{stream['username']}: couldn't record the next livestream: {e}")
                         return saved
                     finally:
-                        if hasattr(watcher, "remove_chat_listener"):
-                            watcher.remove_chat_listener(_on_chat_toggle)
                         recorded.over()
                         await recorded.details()
                     if not recorded.next_started or stop_event.is_set():
