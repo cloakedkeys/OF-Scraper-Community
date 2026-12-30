@@ -23,6 +23,8 @@ _MIN_FG_ON_BG_PTS = 120
 _MIN_BG_RATIO = 0.20
 _MIN_STROKES = 12
 _MIN_BOX_WIDTH = 40
+_MIN_TEXT_SCREENSHOT_LIGHT_RATIO = 0.70
+_MIN_TEXT_SCREENSHOT_DARK_EDGES = 8
 _HANDLE_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{2,})")
 
 
@@ -262,18 +264,51 @@ def extract_sticker_handle(
     return match.group(1).rstrip(".-") if match else None
 
 
+def is_text_screenshot_rgb(raw: bytes, w: int, h: int) -> bool:
+    """Return True if RGB24 bytes look like a light-mode chat/review text screenshot
+    (>= 70% flat low-saturation light background with crisp dark text strokes)."""
+    if w < 16 or h < 16 or len(raw) < w * h * 3:
+        return False
+    stride = w * 3
+    x0, x1 = max(0, w // 20), min(w, w - w // 20)
+    y0, y1 = max(0, h // 20), min(h, h - h // 20)
+    total = 0
+    light_bg = 0
+    dark_edges = 0
+    for y in range(y0, y1):
+        row = y * stride
+        prev_light = False
+        for x in range(x0, x1):
+            i = row + x * 3
+            r, g, b = raw[i], raw[i + 1], raw[i + 2]
+            total += 1
+            hi = max(r, g, b)
+            sat = hi - min(r, g, b)
+            is_light = r >= 225 and g >= 225 and b >= 225 and sat <= 20
+            if is_light:
+                light_bg += 1
+            elif prev_light and hi < 130 and sat <= 35:
+                dark_edges += 1
+            prev_light = is_light
+    return (
+        light_bg / max(1, total) >= _MIN_TEXT_SCREENSHOT_LIGHT_RATIO
+        and dark_edges >= _MIN_TEXT_SCREENSHOT_DARK_EDGES
+    )
+
+
 def is_sticker_ad(path: pathlib.Path | str, creator_username: str | None = None) -> bool:
-    """Return True if *path* is a promo sticker ad (skips self-watermarks when OCR is available)."""
+    """Return True if *path* is a promo sticker or DM/review text screenshot ad
+    (skips self-watermarks on mention stickers when OCR is available)."""
     decoded = _decode_rgb(pathlib.Path(path))
     if decoded is None:
         return False
     raw, w, h = decoded
     box = detect_mention_sticker_box(raw, w, h)
-    if box is None:
-        return False
-    handle = extract_sticker_handle(raw, w, box)
-    if handle and creator_username:
-        own = creator_username.strip().lstrip("@").rstrip(".-").lower()
-        if handle == own:
-            return False
-    return True
+    if box is not None:
+        handle = extract_sticker_handle(raw, w, box)
+        if handle and creator_username:
+            own = creator_username.strip().lstrip("@").rstrip(".-").lower()
+            if handle == own:
+                return False
+        return True
+    return is_text_screenshot_rgb(raw, w, h)

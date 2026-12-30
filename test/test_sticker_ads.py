@@ -113,3 +113,18 @@ def test_laplacian_blur_score_separates_blurred_previews_from_sharp_images():
         for x in range(w):
             sharp[y * w + x] = 240 if ((x // 4 + y // 4) % 2 == 0) else 20
     assert sticker_ads.laplacian_blur_score(bytes(sharp), w, h) > 100.0
+
+
+def test_is_text_screenshot_rgb_hits_light_chat_screenshot_and_misses_photos():
+    w, h = 240, 100
+    # Flat light-gray/white chat bubble background with dark text strokes
+    chat = _make_rgb(w, h, (245, 245, 247))
+    stride = w * 3
+    for idx in range(20):
+        sx = 20 + idx * 10
+        for y in range(30, 50):
+            for x in range(sx, sx + 2):
+                i = y * stride + x * 3
+                chat[i : i + 3] = bytes((35, 35, 40))
+    assert sticker_ads.is_text_screenshot_rgb(bytes(chat), w, h) is True
+    assert sticker_ads.is_text_screenshot_rgb(bytes(_make_rgb(w, h, (60, 50, 45))), w, h) is False
