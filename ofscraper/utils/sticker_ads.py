@@ -18,7 +18,7 @@ log = logging.getLogger("shared")
 
 _MAX_SCAN_WIDTH = 480
 _MAX_BLUR_DIM = 240
-_DEFAULT_BLUR_THRESHOLD = 15.0
+_DEFAULT_BLUR_THRESHOLD = 20.0
 _MIN_FG_ON_BG_PTS = 120
 _MIN_BG_RATIO = 0.20
 _MIN_STROKES = 12
@@ -296,9 +296,47 @@ def is_text_screenshot_rgb(raw: bytes, w: int, h: int) -> bool:
     )
 
 
+def _ocr_image_with_tesseract(raw: bytes, w: int, h: int) -> str | None:
+    tesseract = shutil.which("tesseract")
+    if not tesseract:
+        return None
+    header = f"P6\n{w} {h}\n255\n".encode("ascii")
+    ppm = header + raw[: w * h * 3]
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".ppm", delete=False) as tmp:
+            tmp.write(ppm)
+            tmp_path = pathlib.Path(tmp.name)
+        try:
+            res = subprocess.run(
+                [tesseract, str(tmp_path), "stdout", "--psm", "3"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
+            )
+            return res.stdout if res.returncode == 0 else None
+        finally:
+            tmp_path.unlink(missing_ok=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def is_ocr_ad_text(text: str, creator_username: str | None = None) -> bool:
+    """Return True if OCR-extracted image text matches ad keywords or tags another creator."""
+    if not text or not text.strip():
+        return False
+    import ofscraper.utils.ads as ads
+
+    if re.search(ads.get_ad_key_words(), text, re.IGNORECASE):
+        return True
+    if creator_username and ads.other_creators(text, creator_username):
+        return True
+    return False
+
+
 def is_sticker_ad(path: pathlib.Path | str, creator_username: str | None = None) -> bool:
-    """Return True if *path* is a promo sticker or DM/review text screenshot ad
-    (skips self-watermarks on mention stickers when OCR is available)."""
+    """Return True if *path* is a promo sticker, DM/review text screenshot, or
+    contains OCR-detected ad text (skips self-watermarks when OCR is available)."""
     decoded = _decode_rgb(pathlib.Path(path))
     if decoded is None:
         return False
@@ -311,4 +349,9 @@ def is_sticker_ad(path: pathlib.Path | str, creator_username: str | None = None)
             if handle == own:
                 return False
         return True
-    return is_text_screenshot_rgb(raw, w, h)
+    if is_text_screenshot_rgb(raw, w, h):
+        return True
+    ocr_text = _ocr_image_with_tesseract(raw, w, h)
+    if ocr_text and is_ocr_ad_text(ocr_text, creator_username):
+        return True
+    return False

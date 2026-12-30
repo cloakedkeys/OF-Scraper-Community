@@ -128,3 +128,38 @@ def test_is_text_screenshot_rgb_hits_light_chat_screenshot_and_misses_photos():
                 chat[i : i + 3] = bytes((35, 35, 40))
     assert sticker_ads.is_text_screenshot_rgb(bytes(chat), w, h) is True
     assert sticker_ads.is_text_screenshot_rgb(bytes(_make_rgb(w, h, (60, 50, 45))), w, h) is False
+
+
+def test_is_sticker_ad_uses_full_image_ocr_for_bare_text_ads(monkeypatch, tmp_path):
+    w, h = 240, 160
+    plain = bytes(_make_rgb(w, h, (60, 50, 45)))
+    dummy = tmp_path / "selfie.jpg"
+    dummy.write_bytes(b"x")
+    monkeypatch.setattr(sticker_ads, "_decode_rgb", lambda _p: (plain, w, h))
+
+    # Bare pink text over selfie: "Cock Rates: Write $8 Audio $12"
+    monkeypatch.setattr(
+        sticker_ads,
+        "_ocr_image_with_tesseract",
+        lambda *_a: "Cock Rates:\nWrite $8\nAudio $12",
+    )
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True
+
+    # White caption banner: "If you unlock any video above bundle, I will send you a naughty video for FREE."
+    monkeypatch.setattr(
+        sticker_ads,
+        "_ocr_image_with_tesseract",
+        lambda *_a: "If you unlock any video above bundle, I will send you a naughty video for FREE.",
+    )
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True
+
+    # Mentioning another creator vs self-watermark
+    monkeypatch.setattr(sticker_ads, "_ocr_image_with_tesseract", lambda *_a: "@OTHER_GIRL")
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True
+
+    monkeypatch.setattr(sticker_ads, "_ocr_image_with_tesseract", lambda *_a: "@my_creator")
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is False
+
+    # Ordinary photo with no ad text
+    monkeypatch.setattr(sticker_ads, "_ocr_image_with_tesseract", lambda *_a: "good morning")
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is False

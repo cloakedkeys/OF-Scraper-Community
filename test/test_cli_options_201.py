@@ -333,6 +333,9 @@ def test_block_ads_keeps_ordinary_posts(monkeypatch, text):
     "Or tip $20 if you could cum all over me and win an extra large special bundle with all!",
     "Video cock rates available!",
     "DM me for a cock rate",
+    "If you unlock any video above bundle, I will send you a naughty video for FREE",
+    "customs reviews ❤️",
+    "ANAL MESSY MENU REVIEWS 🤭🍩😳",
 ])
 def test_block_ads_still_blocks_ads(monkeypatch, text):
     assert _kept_by_block_ads(monkeypatch, [text]) == []
