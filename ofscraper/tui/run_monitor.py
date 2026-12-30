@@ -195,7 +195,8 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
         Binding("p", "toggle_pause", "Pause/Resume"),
         Binding("s", "skip_creator", "Skip Creator"),
         Binding("c", "cancel_run", "Cancel"),
-        Binding("escape", "close_screen", "Close"),
+        Binding("escape", "close_screen", "Back"),
+        Binding("q", "close_screen", "Back", show=False),
     ]
 
     def __init__(

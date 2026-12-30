@@ -336,7 +336,8 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         Binding("/", "focus_search", "Search"),
         Binding("space", "toggle_highlighted", "Toggle", show=True),
         Binding("ctrl+r", "run_now", "Run"),
-        Binding("escape", "cancel", "Cancel"),
+        Binding("escape", "cancel", "Back"),
+        Binding("q", "cancel", "Back", show=False),
     ]
 
     def __init__(

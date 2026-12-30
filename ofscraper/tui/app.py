@@ -248,6 +248,7 @@ class HomeScreen(Screen[ShellAction]):
         Binding("p", "switch_profile", "Profile"),
         Binding("?", "show_help", "Help"),
         Binding("q", "quit_shell", "Quit"),
+        Binding("escape", "quit_shell", "Quit", show=False),
     ]
 
     def __init__(

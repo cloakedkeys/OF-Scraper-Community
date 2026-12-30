@@ -202,7 +202,8 @@ class ToolsDiagnosticsScreen(Screen[None]):
     """Interactive Doctor, Verify Library, Maintenance Tools, and Manual URLs screen."""
 
     BINDINGS: ClassVar[list[Binding]] = [
-        Binding("escape", "close_screen", "Close"),
+        Binding("escape", "close_screen", "Back"),
+        Binding("q", "close_screen", "Back", show=False),
     ]
 
     def __init__(
