@@ -122,9 +122,33 @@ def test_startup_banner_prints_on_tty_and_stays_quiet_for_help_or_json(monkeypat
     main_mod._print_startup_banner(["--help"])
     assert capsys.readouterr().out == ""
 
+    main_mod._print_startup_banner(["--list"])
+    assert capsys.readouterr().out == ""
+
     main_mod._print_startup_banner(["--dry-run-json=out.json"])
     assert capsys.readouterr().out == ""
+
+    # `ofscraper run --list` must not print the startup banner before run_preset handles it
+    import ofscraper.commands.run as run_preset
+
+    monkeypatch.setattr(run_preset, "main", lambda argv, start=None: 0)
+    monkeypatch.setattr(main_mod, "_banner_printed", False)
+    assert main_mod.main(["run", "--list"]) == 0
+    assert capsys.readouterr().out == ""
+    assert main_mod._banner_printed is False
 
     monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
     main_mod._print_startup_banner([])
     assert capsys.readouterr().out == ""
+
+
+def test_check_online_notices_suppresses_closed_stream_error(monkeypatch):
+    def fail_network():
+        raise RuntimeError("offline")
+
+    def closed_debug(*args, **kwargs):
+        raise ValueError("I/O operation on closed file")
+
+    monkeypatch.setattr(logs, "print_latest_version", fail_network)
+    monkeypatch.setattr(logging.getLogger("shared"), "debug", closed_debug)
+    logs._check_online_notices()

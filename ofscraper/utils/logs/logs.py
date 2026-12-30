@@ -25,8 +25,11 @@ def _check_online_notices():
         print_start_message()
         print_latest_version()
     except Exception as e:
-        log.debug(f"Error while printing start values: {e}")
-        log.debug(traceback.format_exc())
+        try:
+            log.debug(f"Error while printing start values: {e}")
+            log.debug(traceback.format_exc())
+        except (ValueError, OSError):
+            pass
 
 
 def printStartValues():

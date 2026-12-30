@@ -17,6 +17,7 @@ _QUIET_BANNER_FLAGS = frozenset(
         "--json",
         "--dry-run-json",
         "--list-paid-creators",
+        "--list",
     }
 )
 
@@ -87,9 +88,13 @@ def main(argv=None):
         import ofscraper.commands.run as run_preset
 
         rest = args[len(lead) + 1 :]
+
+        def _start_preset():
+            _print_startup_banner(args)
+            load.main()
+
         # after the preset's name, with the options for the run
-        _print_startup_banner(args)
-        return run_preset.main([*rest[:1], *lead, *rest[1:]] if rest else [], start=load.main)
+        return run_preset.main([*rest[:1], *lead, *rest[1:]] if rest else [], start=_start_preset)
     _print_startup_banner(args)
     load.main()
 

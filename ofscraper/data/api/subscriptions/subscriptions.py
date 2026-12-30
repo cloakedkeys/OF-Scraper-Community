@@ -25,6 +25,7 @@ from ofscraper.utils.live.updater import userlist
 
 log = logging.getLogger("shared")
 MAX_EMPTY_PAGES = 5
+_PARALLEL_WINDOW = 8
 
 _progress_lock = threading.Lock()
 _progress_loaded = 0
@@ -160,8 +161,10 @@ async def _fetch_subscription_page(c, endpoint_key, label, offset, *, strict=Fal
 
 
 async def _scrape_subscriptions_parallel(c, endpoint_key, label, subscribe_count, *, strict=False):
-    """Fetch known offset pages concurrently (bounded by session semaphore),
-    then continue sequentially if the last page still reports ``hasMore``."""
+    """Fetch known offset pages concurrently in bounded windows (throttled by
+    the session semaphore), stopping as soon as ``hasMore`` is false and
+    cancelling sibling tasks on error, then continue sequentially if the last
+    window still reports ``hasMore``."""
     url0 = of_env.getattr(endpoint_key).format(0)
     step = _subscription_page_step(url0, 10)
     if step <= 0 or subscribe_count <= step:
@@ -170,29 +173,44 @@ async def _scrape_subscriptions_parallel(c, endpoint_key, label, subscribe_count
         return
 
     offsets = list(range(0, subscribe_count, step))
-
-    async def _fetch_indexed(idx: int, off: int):
-        subs, has_more, page_step = await _fetch_subscription_page(
-            c, endpoint_key, label, off, strict=strict
-        )
-        if subs:
-            report_progress(len(subs))
-        return idx, subs, has_more, page_step
-
-    ordered: list[tuple[list, bool] | None] = [None] * len(offsets)
-    tasks = [asyncio.create_task(_fetch_indexed(i, off)) for i, off in enumerate(offsets)]
-    for fut in asyncio.as_completed(tasks):
-        idx, subs, has_more, _ = await fut
-        ordered[idx] = (subs, has_more)
-
     last_has_more = False
-    for entry in ordered:
-        if entry is None:
-            continue
-        subs, has_more = entry
-        if subs:
-            yield subs
-        last_has_more = has_more
+    for start in range(0, len(offsets), _PARALLEL_WINDOW):
+        window = offsets[start : start + _PARALLEL_WINDOW]
+
+        async def _fetch_indexed(idx: int, off: int):
+            subs, has_more, page_step = await _fetch_subscription_page(
+                c, endpoint_key, label, off, strict=strict
+            )
+            if subs:
+                report_progress(len(subs))
+            return idx, subs, has_more, page_step
+
+        ordered: list[tuple[list, bool] | None] = [None] * len(window)
+        tasks = [asyncio.create_task(_fetch_indexed(i, off)) for i, off in enumerate(window)]
+        try:
+            for fut in asyncio.as_completed(tasks):
+                idx, subs, has_more, _ = await fut
+                ordered[idx] = (subs, has_more)
+        finally:
+            pending = [t for t in tasks if not t.done()]
+            for t in pending:
+                t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+
+        window_ended = False
+        for entry in ordered:
+            if entry is None:
+                continue
+            subs, has_more = entry
+            if subs:
+                yield subs
+            last_has_more = has_more
+            if not has_more:
+                window_ended = True
+                break
+        if window_ended:
+            break
 
     if last_has_more:
         next_offset = offsets[-1] + step
@@ -209,6 +227,7 @@ async def _subscription_helper(
         return []
     if (
         endpoint_key
+        and isinstance(subscribe_count, int)
         and subscribe_count > 0
         and scrape_fn in (scrape_subscriptions_active, scrape_subscriptions_disabled)
     ):
