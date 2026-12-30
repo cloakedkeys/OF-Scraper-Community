@@ -442,7 +442,7 @@ class HomeScreen(Screen[ShellAction]):
             initial_config=initial_config,
             snapshot=self._snapshot_loader(),
             is_fansly=is_fansly,
-            loading=self._cached_creators is None,
+            loading=not initial and self._cached_creators is None,
             **self._run_builder_kwargs,
         )
         self._active_run_builder = screen
