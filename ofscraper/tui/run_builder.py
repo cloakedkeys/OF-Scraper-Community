@@ -347,6 +347,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         initial_config: RunConfig | None = None,
         snapshot: StatusSnapshot | None = None,
         is_fansly: bool = False,
+        loading: bool = False,
         presets_loader: Callable[[], dict[str, dict[str, Any]]] = load_presets,
         preset_saver: Callable[[str, RunConfig], None] = save_preset,
     ) -> None:
@@ -355,6 +356,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         self._initial_config: RunConfig = initial_config or RunConfig()
         self._snapshot: StatusSnapshot | None = snapshot
         self._is_fansly: bool = is_fansly
+        self._loading: bool = loading
         self._presets_loader = presets_loader
         self._preset_saver = preset_saver
 
@@ -366,12 +368,21 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         self._visible_creators: list[CreatorRow] = []
         self._updating_controls: bool = False
 
+    def set_loading(self, loading: bool) -> None:
+        """Toggle the creator table loading indicator while subscriptions are fetched."""
+        self._loading = loading
+        if self.is_mounted:
+            self.query_one("#rb_creator_table", DataTableExtended).loading = loading
+            self._refresh_selection_count()
+
     def set_creators(self, creators: Sequence[CreatorRow]) -> None:
         """Replace the displayed creators list (used by async loader / site switch)."""
+        self._loading = False
         self._creators = list(creators)
         valid_names = {c.username for c in self._creators}
         self._selected_usernames.intersection_update(valid_names)
         if self.is_mounted:
+            self.query_one("#rb_creator_table", DataTableExtended).loading = False
             self._refresh_table()
             self._refresh_preview()
 
@@ -545,6 +556,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         table = self.query_one("#rb_creator_table", DataTableExtended)
         for key, label in _TABLE_COLUMNS:
             table.add_column(label, key=key)
+        table.loading = self._loading
         self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))
         self._sync_mode_visibility()
         self._refresh_table()
@@ -709,6 +721,9 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         self._refresh_selection_count()
 
     def _refresh_selection_count(self) -> None:
+        if self._loading and not self._creators:
+            self.query_one("#rb_selection_count", Static).update("Loading creators...")
+            return
         total = len(self._creators)
         shown = len(self._visible_creators)
         selected = len(self._selected_usernames)
@@ -963,6 +978,7 @@ class RunBuilderApp(LogCrashesMixin, ArrowKeysApp, App[RunBuilderResult | None])
         initial_config: RunConfig | None = None,
         snapshot: StatusSnapshot | None = None,
         is_fansly: bool = False,
+        loading: bool = False,
         presets_loader: Callable[[], dict[str, dict[str, Any]]] = load_presets,
         preset_saver: Callable[[str, RunConfig], None] = save_preset,
     ) -> None:
@@ -971,6 +987,7 @@ class RunBuilderApp(LogCrashesMixin, ArrowKeysApp, App[RunBuilderResult | None])
         self._initial_config = initial_config
         self._snapshot = snapshot
         self._is_fansly = is_fansly
+        self._loading = loading
         self._presets_loader = presets_loader
         self._preset_saver = preset_saver
 
@@ -981,6 +998,7 @@ class RunBuilderApp(LogCrashesMixin, ArrowKeysApp, App[RunBuilderResult | None])
                 initial_config=self._initial_config,
                 snapshot=self._snapshot,
                 is_fansly=self._is_fansly,
+                loading=self._loading,
                 presets_loader=self._presets_loader,
                 preset_saver=self._preset_saver,
             ),

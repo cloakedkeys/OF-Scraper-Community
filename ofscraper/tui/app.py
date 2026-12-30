@@ -442,6 +442,7 @@ class HomeScreen(Screen[ShellAction]):
             initial_config=initial_config,
             snapshot=self._snapshot_loader(),
             is_fansly=is_fansly,
+            loading=self._cached_creators is None,
             **self._run_builder_kwargs,
         )
         self._active_run_builder = screen
@@ -491,6 +492,8 @@ class HomeScreen(Screen[ShellAction]):
             return
         if error is not None or rows is None:
             self._set_banner("")
+            if self._active_run_builder is not None and self._active_run_builder.is_attached:
+                self._active_run_builder.set_loading(False)
             self.notify(f"Could not load creators: {error}", severity="error")
             return
         self._cached_creators = rows

@@ -708,3 +708,22 @@ def test_scrape_paid_all_is_skipped_on_fansly(monkeypatch):
     )
     assert scrape_paid_mod.scrape_paid_all() == []
     assert called == []
+
+
+def test_run_builder_shows_loading_state_until_creators_arrive():
+    async def _exercise():
+        app = RunBuilderApp([], snapshot=_sample_snapshot(), loading=True)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            table = screen.query_one("#rb_creator_table", DataTableExtended)
+            count = screen.query_one("#rb_selection_count", Static)
+            assert table.loading is True
+            assert "Loading creators" in str(count.render())
+
+            screen.set_creators(_sample_creators())
+            await pilot.pause()
+            assert table.loading is False
+            assert f"Selected: 0 / {len(_sample_creators())}" in str(count.render())
+
+    asyncio.run(_exercise())
