@@ -100,10 +100,24 @@ def test_startup_banner_prints_on_tty_and_stays_quiet_for_help_or_json(monkeypat
     import sys
 
     import ofscraper.__main__ as main_mod
+    from ofscraper.managers.manager import mainManager
 
+    monkeypatch.setattr(main_mod, "_banner_printed", False)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     main_mod._print_startup_banner([])
-    assert "Starting OF-Scraper" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Starting OF-Scraper" in out
+    assert "_______" in out
+    assert main_mod._banner_printed is True
+
+    # mainManager.print_name() skips printing a duplicate banner
+    printed = []
+    monkeypatch.setattr(
+        "ofscraper.managers.manager.console.get_shared_console",
+        lambda: type("_C", (), {"print": lambda self, *a, **k: printed.append(a)})(),
+    )
+    mainManager().print_name()
+    assert printed == []
 
     main_mod._print_startup_banner(["--help"])
     assert capsys.readouterr().out == ""

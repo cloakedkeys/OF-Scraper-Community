@@ -21,14 +21,30 @@ _QUIET_BANNER_FLAGS = frozenset(
 )
 
 
+_BANNER = r"""
+    _______  _______         _______  _______  _______  _______  _______  _______  _______
+    (  ___  )(  ____ \       (  ____ \(  ____ \(  ____ )(  ___  )(  ____ )(  ____ \(  ____ )
+    | (   ) || (    \/       | (    \/| (    \/| (    )|| (   ) || (    )|| (    \/| (    )|
+    | |   | || (__     _____ | (_____ | |      | (____)|| (___) || (____)|| (__    | (____)|
+    | |   | ||  __)   (_____)(_____  )| |      |     __)|  ___  ||  _____)|  __)   |     __)
+    | |   | || (                   ) || |      | (\ (   | (   ) || (      | (      | (\ (
+    | (___) || )             /\____) || (____/\| ) \ \__| )   ( || )      | (____/\| ) \ \__
+    (_______)|/              \_______)(_______/|/   \__/|/     \||/       (_______/|/   \__/
+"""
+
+_banner_printed = False
+
+
 def _print_startup_banner(args: list[str]) -> None:
-    """Print an immediate startup line on interactive terminals so users see
-    progress right away while config, auth, and the TUI initialize."""
+    """Print the terminal banner immediately on interactive terminals so users
+    see progress right away while config, auth, and the TUI initialize."""
+    global _banner_printed
     if not sys.stdout.isatty():
         return
     if any(a.split("=", 1)[0] in _QUIET_BANNER_FLAGS for a in args):
         return
-    print(f"Starting OF-Scraper {__version__}...", flush=True)
+    print(f"{_BANNER}\nStarting OF-Scraper {__version__}...", flush=True)
+    _banner_printed = True
 
 # the global options that take a value ("Program Options"), which may come
 # before a verb or run as they may before any other command

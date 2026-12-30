@@ -1,4 +1,3 @@
-import time
 from typing import Union
 
 import ofscraper.main.close.exit as exit_manager
@@ -40,7 +39,6 @@ class mainManager:
 
     def start(self):
         self.initLogs()
-        time.sleep(3)
         self.print_name()
         self.pick()
         exit_manager.shutdown()
@@ -120,18 +118,11 @@ class mainManager:
             actions.main()
 
     def print_name(self):
-        console.get_shared_console().print(r"""
-    _______  _______         _______  _______  _______  _______  _______  _______  _______
-    (  ___  )(  ____ \       (  ____ \(  ____ \(  ____ )(  ___  )(  ____ )(  ____ \(  ____ )
-    | (   ) || (    \/       | (    \/| (    \/| (    )|| (   ) || (    )|| (    \/| (    )|
-    | |   | || (__     _____ | (_____ | |      | (____)|| (___) || (____)|| (__    | (____)|
-    | |   | ||  __)   (_____)(_____  )| |      |     __)|  ___  ||  _____)|  __)   |     __)
-    | |   | || (                   ) || |      | (\ (   | (   ) || (      | (      | (\ (
-    | (___) || )             /\____) || (____/\| ) \ \__| )   ( || )      | (____/\| ) \ \__
-    (_______)|/              \_______)(_______/|/   \__/|/     \||/       (_______/|/   \__/
+        import ofscraper.__main__ as entrypoint
 
-
-    """)
+        if getattr(entrypoint, "_banner_printed", False):
+            return
+        console.get_shared_console().print(entrypoint._BANNER + "\n")
 
     def initLogs(self):
         if len(system.get_dupe_ofscraper()) > 0:
