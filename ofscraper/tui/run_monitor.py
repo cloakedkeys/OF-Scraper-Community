@@ -19,7 +19,6 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import (
     Button,
-    Footer,
     ProgressBar,
     RichLog,
     Select,
@@ -45,7 +44,7 @@ from ofscraper.tui.monitor_state import (
 )
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
 from ofscraper.tui.theme import SHARED_TUI_CSS
-from ofscraper.tui.widgets import ConfirmModal, StatusBar
+from ofscraper.tui.widgets import ConfirmModal, ResponsiveFooter, StatusBar
 from ofscraper.utils.logs.classes.classes import markup_text
 
 RUN_MONITOR_CSS = (
@@ -294,7 +293,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
                             id="rm_log_view", max_lines=MAX_LOG_ENTRIES, markup=False, wrap=True, min_width=0
                         )
 
-        yield Footer()
+        yield ResponsiveFooter()
 
     def on_mount(self) -> None:
         creator_table = self.query_one("#rm_creator_table", DataTableExtended)

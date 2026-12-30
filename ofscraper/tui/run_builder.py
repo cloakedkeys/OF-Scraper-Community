@@ -17,7 +17,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Resize
 from textual.screen import Screen
-from textual.widgets import Button, Checkbox, DataTable, Footer, Input, Select, Static
+from textual.widgets import Button, Checkbox, DataTable, Input, Select, Static
 
 from ofscraper.classes.table.sections.table import DataTableExtended
 from ofscraper.tui.arrow_keys import ArrowKeysApp
@@ -42,7 +42,12 @@ from ofscraper.tui.run_config import (
 )
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
 from ofscraper.tui.theme import COMPACT_WIDTH, SHARED_TUI_CSS
-from ofscraper.tui.widgets import ChoiceModal, StatusBar, TextInputModal
+from ofscraper.tui.widgets import (
+    ChoiceModal,
+    ResponsiveFooter,
+    StatusBar,
+    TextInputModal,
+)
 
 RUN_BUILDER_CSS = (
     SHARED_TUI_CSS
@@ -212,6 +217,11 @@ RUN_BUILDER_CSS = (
     color: $accent;
 }
 
+#rb_cmd_preview.-short {
+    max-height: 1;
+    margin-top: 0;
+}
+
 #rb_validation_msg {
     height: auto;
     color: $error;
@@ -234,9 +244,20 @@ RUN_BUILDER_CSS = (
     margin-bottom: 1;
 }
 
+#rb_action_bar.-narrow {
+    layout: grid;
+    grid-size: 3;
+    grid-gutter: 0 1;
+}
+
 #rb_action_bar Button {
     min-width: 6;
     margin-right: 1;
+}
+
+#rb_action_bar.-narrow Button {
+    width: 100%;
+    margin-right: 0;
 }
 """
 )
@@ -550,26 +571,30 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
                     yield Button("Load Preset", id="rb_btn_load_preset", compact=True)
                     yield Button("Cancel", id="rb_btn_cancel", compact=True)
 
-        yield Footer()
+        yield ResponsiveFooter()
 
     def on_mount(self) -> None:
         table = self.query_one("#rb_creator_table", DataTableExtended)
         for key, label in _TABLE_COLUMNS:
             table.add_column(label, key=key)
         table.loading = self._loading
-        self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))
+        width = self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH)
+        height = self.size.height or (self.app.size.height if self.app else 0)
+        self._sync_compact(width, height)
         self._sync_mode_visibility()
         self._refresh_table()
         self._refresh_preview()
 
     def on_resize(self, event: Resize) -> None:
-        self._sync_compact(event.size.width)
+        self._sync_compact(event.size.width, event.size.height)
 
-    def _sync_compact(self, width: int) -> None:
+    def _sync_compact(self, width: int, height: int = 0) -> None:
         body = self.query_one("#rb_body", Horizontal)
         # Two-pane mode needs ~40 cols for the left pane plus ~60 cols for the
         # search box, filter buttons, and creator table; stack below 100 cols.
         body.set_class(0 < width < max(COMPACT_WIDTH, 100), "-compact")
+        self.query_one("#rb_action_bar").set_class(0 < width < 90, "-narrow")
+        self.query_one("#rb_cmd_preview").set_class(0 < height < 28, "-short")
 
     def _current_mode(self) -> str:
         val = self.query_one("#rb_mode_select", Select).value

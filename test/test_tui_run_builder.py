@@ -727,3 +727,27 @@ def test_run_builder_shows_loading_state_until_creators_arrive():
             assert f"Selected: 0 / {len(_sample_creators())}" in str(count.render())
 
     asyncio.run(_exercise())
+
+
+def test_run_builder_responsive_footer_and_action_bar_on_small_terminals():
+    from ofscraper.tui.widgets import ResponsiveFooter
+
+    async def _exercise():
+        app = RunBuilderApp(_sample_creators(), snapshot=_sample_snapshot())
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            footer = screen.query_one(ResponsiveFooter)
+            assert footer.compact is True
+            assert footer.show_command_palette is True
+            assert screen.query_one("#rb_action_bar").has_class("-narrow")
+            assert screen.query_one("#rb_cmd_preview").has_class("-short")
+
+        app_ultra = RunBuilderApp(_sample_creators(), snapshot=_sample_snapshot())
+        async with app_ultra.run_test(size=(70, 24)) as pilot:
+            await pilot.pause()
+            footer = app_ultra.screen.query_one(ResponsiveFooter)
+            assert footer.compact is True
+            assert footer.show_command_palette is False
+
+    asyncio.run(_exercise())

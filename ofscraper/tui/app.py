@@ -16,7 +16,7 @@ from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.events import Resize
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, Footer, Static
+from textual.widgets import Button, Static
 
 from ofscraper.tui.arrow_keys import ArrowKeysApp
 from ofscraper.tui.errors import LogCrashesMixin
@@ -32,7 +32,12 @@ from ofscraper.tui.settings_model import AuthSummary, auth_ready, collect_auth_s
 from ofscraper.tui.state import StatusSnapshot, collect_status_snapshot
 from ofscraper.tui.theme import COMPACT_WIDTH
 from ofscraper.tui.tools_screen import TOOLS_SCREEN_CSS, ToolsDiagnosticsScreen
-from ofscraper.tui.widgets import ChoiceModal, SiteSwitchModal, StatusBar
+from ofscraper.tui.widgets import (
+    ChoiceModal,
+    ResponsiveFooter,
+    SiteSwitchModal,
+    StatusBar,
+)
 
 HOME_SHELL_CSS = (
     RUN_BUILDER_CSS
@@ -130,9 +135,21 @@ HOME_SHELL_CSS = (
     layout: horizontal;
 }
 
+#home_footer_bar.-narrow {
+    layout: grid;
+    grid-size: 3;
+    grid-gutter: 0 1;
+    padding: 1 2;
+}
+
 #home_footer_bar Button {
     min-width: 6;
     margin: 1 1 1 0;
+}
+
+#home_footer_bar.-narrow Button {
+    width: 100%;
+    margin: 0;
 }
 """
 )
@@ -328,7 +345,7 @@ class HomeScreen(Screen[ShellAction]):
             yield Button("Help", id="home_btn_help", compact=True)
             yield Button("Quit", id="home_btn_quit", compact=True)
 
-        yield Footer()
+        yield ResponsiveFooter()
 
     def on_mount(self) -> None:
         self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))
@@ -379,6 +396,7 @@ class HomeScreen(Screen[ShellAction]):
     def _sync_compact(self, width: int) -> None:
         grid = self.query_one("#home_nav_grid", Grid)
         grid.set_class(0 < width < COMPACT_WIDTH, "-compact")
+        self.query_one("#home_footer_bar").set_class(0 < width < 70, "-narrow")
 
     def _set_banner(self, message: str, *, error: bool = False) -> None:
         banner = self.query_one("#home_banner", Static)
