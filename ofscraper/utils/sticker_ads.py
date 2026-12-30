@@ -8,7 +8,9 @@ image pixels rather than the post caption.
 from __future__ import annotations
 
 import logging
+import os
 import pathlib
+import platform
 import re
 import shutil
 import subprocess
@@ -16,6 +18,7 @@ import tempfile
 
 log = logging.getLogger("shared")
 
+TESSERACT_REPO_URL = "https://github.com/tesseract-ocr/tesseract"
 _MAX_SCAN_WIDTH = 480
 _MAX_BLUR_DIM = 240
 _DEFAULT_BLUR_THRESHOLD = 20.0
@@ -222,10 +225,101 @@ def has_mention_sticker(path: pathlib.Path | str) -> bool:
     return detect_mention_sticker_box(*decoded) is not None
 
 
+def find_tesseract() -> str | None:
+    """Locate the ``tesseract`` executable on PATH or in standard OS install folders."""
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    system = platform.system()
+    candidates: list[pathlib.Path] = []
+    if system == "Windows":
+        candidates.extend(
+            [
+                pathlib.Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe"),
+                pathlib.Path(r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"),
+            ]
+        )
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            candidates.append(
+                pathlib.Path(local_app) / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+            )
+    elif system == "Darwin":
+        candidates.extend(
+            [
+                pathlib.Path("/opt/homebrew/bin/tesseract"),
+                pathlib.Path("/usr/local/bin/tesseract"),
+            ]
+        )
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+def tesseract_install_command(system: str | None = None) -> list[str] | None:
+    """Return the package-manager install command for Tesseract OCR on this OS, or ``None``."""
+    os_name = system or platform.system()
+    if os_name == "Windows":
+        if shutil.which("winget"):
+            return [
+                "winget",
+                "install",
+                "-e",
+                "--id",
+                "UB-Mannheim.TesseractOCR",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+            ]
+        return None
+    if os_name == "Darwin":
+        return ["brew", "install", "tesseract"] if shutil.which("brew") else None
+    if os_name == "Linux":
+        if shutil.which("pkg"):  # Termux on Android
+            return ["pkg", "install", "-y", "tesseract"]
+        if shutil.which("apt-get"):
+            return ["sudo", "-n", "apt-get", "install", "-y", "tesseract-ocr"]
+        if shutil.which("dnf"):
+            return ["sudo", "-n", "dnf", "install", "-y", "tesseract"]
+        if shutil.which("pacman"):
+            return ["sudo", "-n", "pacman", "-S", "--noconfirm", "tesseract"]
+    return None
+
+
+def install_tesseract(runner=subprocess.run) -> tuple[bool, str]:
+    """Attempt to install Tesseract OCR using the OS package manager."""
+    if find_tesseract():
+        return True, "Tesseract OCR is already installed."
+    cmd = tesseract_install_command()
+    if not cmd:
+        return (
+            False,
+            f"No supported package manager found. Install Tesseract manually: {TESSERACT_REPO_URL}",
+        )
+    try:
+        res = runner(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"Failed to run {' '.join(cmd)}: {exc}"
+    if res.returncode == 0 or find_tesseract():
+        return True, "Tesseract OCR installed and ready."
+    detail = (res.stderr or res.stdout or "").strip().splitlines()
+    hint = detail[-1] if detail else f"exit code {res.returncode}"
+    return (
+        False,
+        f"Automatic install did not complete ({hint}). You can run manually: {' '.join(cmd)}",
+    )
+
+
 def _ocr_crop_with_tesseract(
     raw: bytes, w: int, box: tuple[int, int, int, int]
 ) -> str | None:
-    tesseract = shutil.which("tesseract")
+    tesseract = find_tesseract()
     if not tesseract:
         return None
     x0, y0, x1, y1 = box
@@ -297,7 +391,7 @@ def is_text_screenshot_rgb(raw: bytes, w: int, h: int) -> bool:
 
 
 def _ocr_image_with_tesseract(raw: bytes, w: int, h: int) -> str | None:
-    tesseract = shutil.which("tesseract")
+    tesseract = find_tesseract()
     if not tesseract:
         return None
     header = f"P6\n{w} {h}\n255\n".encode("ascii")

@@ -163,3 +163,20 @@ def test_is_sticker_ad_uses_full_image_ocr_for_bare_text_ads(monkeypatch, tmp_pa
     # Ordinary photo with no ad text
     monkeypatch.setattr(sticker_ads, "_ocr_image_with_tesseract", lambda *_a: "good morning")
     assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is False
+
+
+def test_install_tesseract_reports_success_and_missing_manager(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(sticker_ads, "find_tesseract", lambda: None)
+    monkeypatch.setattr(sticker_ads, "tesseract_install_command", lambda: None)
+    ok, msg = sticker_ads.install_tesseract()
+    assert ok is False
+    assert sticker_ads.TESSERACT_REPO_URL in msg
+
+    monkeypatch.setattr(sticker_ads, "tesseract_install_command", lambda: ["winget", "install"])
+    ok, msg = sticker_ads.install_tesseract(
+        runner=lambda *_a, **_k: SimpleNamespace(returncode=0, stdout="ok", stderr="")
+    )
+    assert ok is True
+    assert "installed" in msg.lower()
