@@ -153,6 +153,7 @@ RUN_BUILDER_CSS = (
 
 #rb_search {
     width: 1fr;
+    min-width: 14;
     margin-right: 1;
 }
 
@@ -218,6 +219,10 @@ RUN_BUILDER_CSS = (
 }
 
 #rb_validation_msg.-hidden {
+    display: none;
+}
+
+#rb_opt_scrape_paid.-hidden {
     display: none;
 }
 
@@ -412,6 +417,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
                                 "All Paid",
                                 value=False if self._is_fansly else self._initial_config.scrape_paid,
                                 disabled=self._is_fansly,
+                                classes="-hidden" if self._is_fansly else "",
                                 id="rb_opt_scrape_paid",
                             )
 
@@ -548,7 +554,9 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
 
     def _sync_compact(self, width: int) -> None:
         body = self.query_one("#rb_body", Horizontal)
-        body.set_class(0 < width < COMPACT_WIDTH, "-compact")
+        # Two-pane mode needs ~40 cols for the left pane plus ~60 cols for the
+        # search box, filter buttons, and creator table; stack below 100 cols.
+        body.set_class(0 < width < max(COMPACT_WIDTH, 100), "-compact")
 
     def _current_mode(self) -> str:
         val = self.query_one("#rb_mode_select", Select).value

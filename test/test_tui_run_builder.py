@@ -675,10 +675,25 @@ def test_fansly_run_builder_disables_all_paid_checkbox():
             cb = app.screen.query_one("#rb_opt_scrape_paid", Checkbox)
             assert cb.disabled is True
             assert cb.value is False
+            assert cb.has_class("-hidden")
+            assert cb.display is False
             cfg = app.screen.current_config()
             assert cfg.scrape_paid is False
 
     asyncio.run(_exercise())
+
+
+def test_tui_errors_falls_back_when_logger_has_no_traceback_method(monkeypatch):
+    from types import SimpleNamespace
+
+    import ofscraper.tui.errors as tui_errors
+
+    debug_calls = []
+    plain = SimpleNamespace(error=lambda *_a, **_k: None, debug=debug_calls.append)
+    monkeypatch.setattr(tui_errors, "log", plain)
+
+    tui_errors._log_error("Boom", RuntimeError("early crash"))
+    assert debug_calls and "RuntimeError: early crash" in debug_calls[0]
 
 
 def test_scrape_paid_all_is_skipped_on_fansly(monkeypatch):
