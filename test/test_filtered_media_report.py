@@ -152,6 +152,34 @@ def test_block_ads_leaves_out_free_messages_that_advertise_another_creator_witho
     assert len(asked) == 1
 
 
+@pytest.mark.parametrize("text", [
+    # free vip promos and third-person "never make an OF" promo bait
+    "free vip for the next 24h", "FREE VIP link below",
+    "she said she'd never make an OF but here she is😭👇",
+    "She said she’d never make an OnlyFans but here she is",
+    "She swore she would never start an OF",
+    "Never thought she'd make an OF!!",
+    "She finally made an OnlyFans 😭👇",
+    # tip-to-win bundle promo games
+    "Tip $10 and pick a part of my body you would cum on and win a super sexy bundle!",
+    "Or tip $20 if you could cum all over me and win an extra large special bundle with all!",
+    "Video cock rates available!",
+    "DM me for a cock rate",
+    "If you unlock any video above bundle, I will send you a naughty video for FREE",
+    "customs reviews ❤️",
+    "ANAL MESSY MENU REVIEWS 🤭🍩😳",
+])
+def test_block_ads_judges_promo_wording_only_on_free_posts_with_a_few_files(run_with, profile_page, text):
+    run_with("--block-ads")
+    profile_page(website=None)
+    # a creator selling their own content may say the same: "unlock it and get a bonus for free"
+    messages = [message(1, text), message(2, text, files=3), message(3, text, price=12), message(4, text, files=4)]
+    assert kept_messages(messages) == {3, 4}
+    assert kept_messages(messages, "Timeline") == {3, 4}
+    # a purchase may come without its price
+    assert kept_messages(messages, "Paid") == {1, 2, 3, 4}
+
+
 def promoter_posts():
     return [message(i, text) for i, text in enumerate(
         ("FREE rate when you sub", "BRAND NEW to OF", "she loves her fans", "free access tonight", "sub to me"), 1)]
