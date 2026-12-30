@@ -278,14 +278,12 @@ class HomeScreen(Screen[ShellAction]):
     """Top-level workspace launcher with async creator loading and site/profile cache invalidation."""
 
     BINDINGS: ClassVar[list[Binding]] = [
-        # 1-6 are already labeled on the six launcher cards and in `?` Help;
-        # keeping them out of the footer prevents right-edge clipping at 80 cols.
-        Binding("1", "open_scrape", "Scrape", show=False),
-        Binding("2", "open_check", "Check", show=False),
-        Binding("3", "open_live", "Livestreams", show=False),
-        Binding("4", "open_manual", "Manual", show=False),
-        Binding("5", "open_tools", "Tools", show=False),
-        Binding("6", "open_settings", "Settings", show=False),
+        Binding("1", "open_scrape", "Scrape"),
+        Binding("2", "open_check", "Check"),
+        Binding("3", "open_live", "Livestreams"),
+        Binding("4", "open_manual", "Manual"),
+        Binding("5", "open_tools", "Tools"),
+        Binding("6", "open_settings", "Settings"),
         Binding("r", "refresh_creators", "Refresh"),
         Binding("s", "switch_site", "Site"),
         Binding("p", "switch_profile", "Profile"),
@@ -492,6 +490,8 @@ class HomeScreen(Screen[ShellAction]):
             snapshot=self._snapshot_loader(),
             is_fansly=is_fansly,
             loading=not initial and self._cached_creators is None,
+            site_switch_callback=self.action_switch_site,
+            profile_switch_callback=self.action_switch_profile,
             **self._run_builder_kwargs,
         )
         self._active_run_builder = screen
@@ -628,6 +628,17 @@ class HomeScreen(Screen[ShellAction]):
             _on_closed,
         )
 
+    def _sync_active_run_builder_after_switch(self) -> None:
+        rb = self._active_run_builder
+        if rb is None or not rb.is_attached:
+            return
+        ready, summary = self._auth_is_ready()
+        rb.update_context(self._snapshot_loader(), is_fansly=(summary.site_key == "fansly"))
+        rb.set_creators([])
+        if ready:
+            rb.set_loading(True)
+            self._fetch_creators_worker()
+
     def action_switch_site(self) -> None:
         summary = self._auth_loader()
 
@@ -641,6 +652,7 @@ class HomeScreen(Screen[ShellAction]):
                 self._site_switcher(site_key)
             self._cached_creators = None
             self._refresh_status_bar()
+            self._sync_active_run_builder_after_switch()
             self.notify(f"Switched active site to {_format_site_scope(site_key, scope)}.")
 
         self.app.push_screen(
@@ -658,6 +670,7 @@ class HomeScreen(Screen[ShellAction]):
             self._profile_switcher(profile_name)
             self._cached_creators = None
             self._refresh_status_bar()
+            self._sync_active_run_builder_after_switch()
             self.notify(f"Switched active profile to {profile_name}.")
 
         self.app.push_screen(

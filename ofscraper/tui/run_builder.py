@@ -58,6 +58,20 @@ RUN_BUILDER_CSS = (
     layout: vertical;
 }
 
+#rb_nav_bar {
+    height: auto;
+    width: 100%;
+    padding: 0 1;
+    background: $surface;
+    border-bottom: solid $panel;
+    layout: horizontal;
+}
+
+#rb_nav_bar Button {
+    min-width: 6;
+    margin-right: 1;
+}
+
 #rb_body {
     height: 1fr;
     width: 100%;
@@ -357,8 +371,8 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         Binding("/", "focus_search", "Search"),
         Binding("space", "toggle_highlighted", "Toggle", show=True),
         Binding("ctrl+r", "run_now", "Run"),
-        Binding("escape", "cancel", "Back"),
-        Binding("q", "cancel", "Back", show=False),
+        Binding("escape", "cancel", "Main Menu"),
+        Binding("q", "cancel", "Main Menu", show=False),
     ]
 
     def __init__(
@@ -371,6 +385,8 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         loading: bool = False,
         presets_loader: Callable[[], dict[str, dict[str, Any]]] = load_presets,
         preset_saver: Callable[[str, RunConfig], None] = save_preset,
+        site_switch_callback: Callable[[], None] | None = None,
+        profile_switch_callback: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self._creators: list[CreatorRow] = list(creators)
@@ -382,6 +398,8 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         self._load_progress: tuple[int, int] | None = None
         self._presets_loader = presets_loader
         self._preset_saver = preset_saver
+        self._site_switch_callback = site_switch_callback
+        self._profile_switch_callback = profile_switch_callback
 
         self._selected_usernames: set[str] = set(self._initial_config.usernames)
         self._dry_run: bool = self._initial_config.dry_run
@@ -421,11 +439,32 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
             self._refresh_table()
             self._refresh_preview()
 
+    def update_context(self, snapshot: StatusSnapshot, *, is_fansly: bool) -> None:
+        """Refresh StatusBar and site-specific controls after switching site or profile."""
+        self._snapshot = snapshot
+        self._is_fansly = is_fansly
+        if not self.is_mounted:
+            return
+        self.query_one(StatusBar).update_snapshot(snapshot)
+        paid_cb = self.query_one("#rb_opt_scrape_paid", Checkbox)
+        paid_cb.disabled = is_fansly
+        paid_cb.set_class(is_fansly, "-hidden")
+        if is_fansly:
+            paid_cb.value = False
+        self._sync_mode_visibility()
+        self._refresh_preview()
+
     def compose(self) -> ComposeResult:
         snap = self._snapshot or collect_status_snapshot()
         yield StatusBar(snap)
 
         with Vertical(id="rb_root"):
+            with Horizontal(id="rb_nav_bar"):
+                yield Button("← Main Menu", id="rb_btn_menu", compact=True)
+                if self._site_switch_callback is not None:
+                    yield Button("Switch Site", id="rb_btn_site", compact=True)
+                if self._profile_switch_callback is not None:
+                    yield Button("Switch Profile", id="rb_btn_profile", compact=True)
             with Horizontal(id="rb_body"):
                 with VerticalScroll(id="rb_left_pane"):
                     yield Static("Run Mode", classes="rb_section_title")
@@ -583,7 +622,7 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
                     yield Button("Copy Cmd", id="rb_btn_copy", compact=True)
                     yield Button("Save Preset", id="rb_btn_save_preset", compact=True)
                     yield Button("Load Preset", id="rb_btn_load_preset", compact=True)
-                    yield Button("Cancel", id="rb_btn_cancel", compact=True)
+                    yield Button("Main Menu", id="rb_btn_cancel", compact=True)
 
         yield ResponsiveFooter()
 
@@ -920,8 +959,12 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
             self._open_save_preset_modal()
         elif bid == "rb_btn_load_preset":
             self._open_load_preset_modal()
-        elif bid == "rb_btn_cancel":
+        elif bid in {"rb_btn_cancel", "rb_btn_menu"}:
             self.dismiss(None)
+        elif bid == "rb_btn_site" and self._site_switch_callback is not None:
+            self._site_switch_callback()
+        elif bid == "rb_btn_profile" and self._profile_switch_callback is not None:
+            self._profile_switch_callback()
 
     def _toggle_filter_button(self, button: Button, field_name: str) -> None:
         new_value = not getattr(self._filter_state, field_name)
