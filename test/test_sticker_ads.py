@@ -154,6 +154,8 @@ def _draw_white_caption_banner(buf: bytearray, w: int, h: int) -> None:
         ("Tip menu", True),
         ("premade video\nrequests availables\ncustoms", True),
         ("Ask me on DMs for customs", True),
+        ("DM her for FREE", True),
+        ("FOLLOW\nHER", True),
         # one selling phrase alone may be on an ordinary picture
         ("Dm me", False),
         ("ask me anything, text me", False),

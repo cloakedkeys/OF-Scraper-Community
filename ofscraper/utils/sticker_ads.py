@@ -439,7 +439,8 @@ def is_ocr_ad_text(text: str, creator_username: str | None = None) -> bool:
         return False
     import ofscraper.utils.ads as ads
 
-    if _MENU_RE.search(text) or re.search(ads.get_ad_key_words(), text, re.IGNORECASE):
+    wordings = (_MENU_RE.pattern, ads.get_ad_key_words(), ads.HER_WORDS)
+    if any(re.search(wording, text, re.IGNORECASE) for wording in wordings):
         return True
     if sum(1 for wording in _SELLING_RES if wording.search(text)) >= 2:
         return True

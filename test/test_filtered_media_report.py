@@ -136,6 +136,8 @@ def test_block_ads_leaves_out_free_messages_that_advertise_another_creator_witho
         message(3, "Go say hi to my roommate, link in my bio"),
         message(4, "first to sub to <b>her new page</b> gets a surprise"),
         message(5, "the next 20 subs get a custom"),
+        message(10, "DM her for a surprise"),
+        message(11, "check out<br />her, you won't regret it"),
         # ordinary messages, and an ad with a price or a big set
         message(6, "do you like my new dress?"),
         message(7, "she made me finish on the first page of my book"),
@@ -144,7 +146,7 @@ def test_block_ads_leaves_out_free_messages_that_advertise_another_creator_witho
     ]
     assert kept_messages(messages) == {6, 7, 8, 9}
     # judged as posts naming someone are
-    assert kept_messages(messages, "Timeline") == set(range(1, 10))
+    assert kept_messages(messages, "Timeline") == set(range(1, 12))
     assert kept_messages(lasting(messages, "2024-05-02T09:00:00+00:00"), "Timeline") == {6, 7, 8, 9}
     # the lasting posts asked once whether the creator is in an ad network
     assert len(asked) == 1

@@ -33,6 +33,8 @@ _COMMON_SITE = re.compile(
     r"|telegram|threads|throne|tiktok|tinyurl|tumblr|twitch|twitter|wishtender|x|xhamster|xvideos|youtu|youtube)"
     r"\.[a-z]{2,6}(?:\.[a-z]{2})?$"
 )
+# Telling you to go to another creator; pictures say it as well
+HER_WORDS = r"\b(?:dm|message|msg|text|follow|sub(?:scribe)?\s+to|check\s+out)\s+her\b"
 # Wording that sends you to another creator without naming one
 _AD_WORDS = re.compile(
     r"\b(?:her|their) (?:\w+ ){0,3}(?:vip|of|onlyfans)\b"
@@ -40,6 +42,7 @@ _AD_WORDS = re.compile(
     r"|\b(?:bestie|roommate|friend|girl|she)\b[^.\n]{0,40}\b(?:new|first|secret|start(?:ed)?|made|launched|joined)\b"
     r"[^.\n]{0,20}\b(?:of\b(?! \w)|onlyfans\b)"
     r"|\bgo say hi to\b|\bnext \d{1,4} subs\b|\bfree vip\b"
+    r"|" + HER_WORDS
 )
 # Any creator may write this about their own page. From an account in an ad
 # network it's about the others.
