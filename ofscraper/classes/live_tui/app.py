@@ -949,11 +949,7 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         self._chat_enabled = not self._chat_enabled
         self._sync_chat_button()
         self._refresh_telemetry()
-        msg = (
-            "enabled (new streams)"
-            if self._chat_enabled
-            else "disabled"
-        )
+        msg = "enabled" if self._chat_enabled else "disabled"
         self.notify(f"Live chat {msg}.")
 
     def _open_entry_folder(self, entry: StreamRowState | None) -> None:
