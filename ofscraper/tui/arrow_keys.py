@@ -145,13 +145,69 @@ def _nearest(
             best = (score, widget)
     return best[1] if best else None
 
+_THEME_CACHE_KEY = "tui_theme_v1"
+
+
+def _load_saved_theme() -> str | None:
+    try:
+        import ofscraper.utils.cache.cache as cache
+
+        val = cache.get(_THEME_CACHE_KEY)
+        return val if isinstance(val, str) and val else None
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+def _save_theme(theme_name: str) -> None:
+    try:
+        import ofscraper.utils.cache.cache as cache
+
+        cache.set(_THEME_CACHE_KEY, theme_name)
+    except (ImportError, OSError, ValueError):
+        pass
+
+
 class ArrowKeysApp(App):
     """List this before ``App`` in an OF-Scraper app's bases."""
 
     ENABLE_COMMAND_PALETTE = False
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding(key, f"arrow_focus('{key}')", show=False, priority=True) for key in _ARROWS
+        *(Binding(key, f"arrow_focus('{key}')", show=False, priority=True) for key in _ARROWS),
+        Binding("t", "choose_theme", "Theme"),
     ]
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        saved = _load_saved_theme()
+        if saved and saved in self.available_themes:
+            self.theme = saved
+
+    def action_choose_theme(self) -> None:
+        from ofscraper.tui.widgets.modals import ChoiceModal
+
+        if isinstance(self.screen, ChoiceModal):
+            return
+        choices = [
+            (name.replace("-", " ").title(), name)
+            for name in sorted(self.available_themes)
+        ]
+
+        def _on_chosen(selected: str | None) -> None:
+            if not selected or selected not in self.available_themes:
+                return
+            self.theme = selected
+            _save_theme(selected)
+            self.notify(f"Theme set to {selected}.")
+
+        self.push_screen(
+            ChoiceModal(
+                "Choose Theme",
+                choices,
+                message="Select a color theme:",
+                current=self.theme,
+            ),
+            _on_chosen,
+        )
 
     def action_arrow_focus(self, direction: str) -> None:
         current = self.focused

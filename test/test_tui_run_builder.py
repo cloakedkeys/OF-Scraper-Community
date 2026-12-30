@@ -742,6 +742,8 @@ def test_run_builder_shows_loading_state_until_creators_arrive():
 
 
 def test_run_builder_responsive_footer_and_action_bar_on_small_terminals():
+    from textual.widgets._footer import FooterKey
+
     from ofscraper.tui.widgets import ResponsiveFooter
 
     async def _exercise():
@@ -753,6 +755,9 @@ def test_run_builder_responsive_footer_and_action_bar_on_small_terminals():
             assert footer.compact is True
             assert footer.show_command_palette is False
             assert app.ENABLE_COMMAND_PALETTE is False
+            actions = [k.action for k in footer.query(FooterKey)]
+            assert "cancel" in actions and "choose_theme" in actions
+            assert actions.index("choose_theme") > actions.index("cancel")
             assert screen.query_one("#rb_action_bar").has_class("-narrow")
             assert screen.query_one("#rb_cmd_preview").has_class("-short")
 
