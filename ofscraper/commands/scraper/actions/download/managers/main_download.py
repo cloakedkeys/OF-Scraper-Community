@@ -307,24 +307,32 @@ class MainDownloadManager(DownloadManager):
                 pathlib.Path(temp).unlink(missing_ok=True)
                 raise Exception("Standard video failed duration integrity check")
 
-        # 2b. Opt-in Sticker Ad Check for free images (white-pill @username overlays)
-        if (
-            ele.mediatype.lower() == "images"
-            and getattr(settings.get_settings(), "block_sticker_ads", False)
-            and not getattr(ele, "price", None)
-        ):
-            import asyncio
+        # 2b. Opt-in visual checks for free images (promo stickers / blurred previews)
+        if ele.mediatype.lower() == "images" and not getattr(ele, "price", None):
+            cur_settings = settings.get_settings()
+            check_sticker = getattr(cur_settings, "block_sticker_ads", False)
+            check_blur = getattr(cur_settings, "block_blurred_previews", False)
+            if check_sticker or check_blur:
+                import asyncio
 
-            import ofscraper.utils.sticker_ads as sticker_ads
+                import ofscraper.utils.sticker_ads as sticker_ads
 
-            if await asyncio.to_thread(
-                sticker_ads.is_sticker_ad, pathlib.Path(temp), username
-            ):
-                self.ctx.log.info(
-                    f"[{username}] Skipped image with promo mention sticker: {pathlib.Path(path_to_file).name}"
-                )
-                pathlib.Path(temp).unlink(missing_ok=True)
-                return "skipped", 0
+                if check_sticker and await asyncio.to_thread(
+                    sticker_ads.is_sticker_ad, pathlib.Path(temp), username
+                ):
+                    self.ctx.log.info(
+                        f"[{username}] Skipped image with promo mention sticker: {pathlib.Path(path_to_file).name}"
+                    )
+                    pathlib.Path(temp).unlink(missing_ok=True)
+                    return "skipped", 0
+                if check_blur and await asyncio.to_thread(
+                    sticker_ads.is_blurred_preview, pathlib.Path(temp)
+                ):
+                    self.ctx.log.info(
+                        f"[{username}] Skipped heavily blurred preview image: {pathlib.Path(path_to_file).name}"
+                    )
+                    pathlib.Path(temp).unlink(missing_ok=True)
+                    return "skipped", 0
 
         self.ctx.log.debug(
             f"{common_logs.get_medialog(ele)} renaming {pathlib.Path(temp).absolute()} -> {path_to_file}"

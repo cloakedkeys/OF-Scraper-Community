@@ -786,6 +786,18 @@ def get_block_sticker_ads(config=None):
 
 
 @wrapper.config_reader
+def get_block_blurred_previews(config=None):
+    if config is False:
+        return False
+    val = _first_set(
+        config,
+        "block_blurred_previews",
+        "content_filter_options.block_blurred_previews",
+    )
+    return bool(val) if val is not None else False
+
+
+@wrapper.config_reader
 def get_verify_all_integrity(config=None):
     return _value(
         config,

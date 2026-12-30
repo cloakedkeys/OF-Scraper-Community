@@ -61,6 +61,7 @@ Every key `config.json` holds, in the order the file is written (`ofscraper/util
 | [`performance_options.download_limit`](#performance_optionsdownload_limit) | **Default:** `0` · **CLI:** `--download-limit` · **Env:** [`DOWNLOAD_LIMIT_DEFAULT`](env.md#download_limit_default) |
 | [`content_filter_options.block_ads`](#content_filter_optionsblock_ads) | **Default:** `false` · **CLI:** `--block-ads` · **Env:** [`BLOCKED_ADS_DEFAULT`](env.md#blocked_ads_default) |
 | [`content_filter_options.block_sticker_ads`](#content_filter_optionsblock_sticker_ads) | **Default:** `false` |
+| [`content_filter_options.block_blurred_previews`](#content_filter_optionsblock_blurred_previews) | **Default:** `false` |
 | [`content_filter_options.file_size_max`](#content_filter_optionsfile_size_max) | **Default:** `0` · **CLI:** `--size-max` · **Env:** [`FILE_SIZE_MAX_DEFAULT`](env.md#file_size_max_default) |
 | [`content_filter_options.file_size_min`](#content_filter_optionsfile_size_min) | **Default:** `0` · **CLI:** `--size-min` · **Env:** [`FILE_SIZE_MIN_DEFAULT`](env.md#file_size_min_default) |
 | [`content_filter_options.length_max`](#content_filter_optionslength_max) | **Default:** `0` · **CLI:** `--length-max` · **Env:** [`MAX_LENGTH_DEFAULT`](env.md#max_length_default) |
@@ -359,6 +360,12 @@ When true, posts whose text matches a built-in advertising regex (#ad, giveaway,
 **Default:** `false` · **Read by:** `get_block_sticker_ads()` in `ofscraper/utils/config/data.py`
 
 Opt-in visual check that skips free downloaded images overlaid with a tilted white-pill @username promo sticker (uses optional tesseract OCR when installed to keep the creator's own handle).
+
+### `content_filter_options.block_blurred_previews`
+
+**Default:** `false` · **Read by:** `get_block_blurred_previews()` in `ofscraper/utils/config/data.py`
+
+Opt-in visual check that skips heavily blurred free teaser preview images (using center-80% Laplacian variance so sharp corner watermarks are ignored).
 
 ### `content_filter_options.file_size_max`
 

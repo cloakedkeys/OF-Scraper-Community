@@ -17,6 +17,8 @@ import tempfile
 log = logging.getLogger("shared")
 
 _MAX_SCAN_WIDTH = 480
+_MAX_BLUR_DIM = 240
+_DEFAULT_BLUR_THRESHOLD = 15.0
 _MIN_FG_ON_BG_PTS = 120
 _MIN_BG_RATIO = 0.20
 _MIN_STROKES = 12
@@ -36,8 +38,14 @@ def _is_near_white(r: int, g: int, b: int) -> bool:
     return r > 225 and g > 225 and b > 225
 
 
+def _strip_padding(buf: bytes, row_bytes: int, height: int, line_size: int) -> bytes:
+    if line_size == row_bytes:
+        return buf[: row_bytes * height]
+    return b"".join(buf[y * line_size : y * line_size + row_bytes] for y in range(height))
+
+
 def _decode_rgb(path: pathlib.Path) -> tuple[bytes, int, int] | None:
-    """Decode an image to downscaled RGB24 bytes via PyAV (already installed with aiortc)."""
+    """Decode an image to downscaled packed RGB24 bytes via PyAV."""
     try:
         import av
     except ImportError:
@@ -53,10 +61,81 @@ def _decode_rgb(path: pathlib.Path) -> tuple[bytes, int, int] | None:
                 rgb = frame.reformat(width=_MAX_SCAN_WIDTH, height=nh, format="rgb24")
             else:
                 rgb = frame.to_rgb()
-            return bytes(rgb.planes[0]), rgb.width, rgb.height
+            plane = rgb.planes[0]
+            raw = _strip_padding(bytes(plane), rgb.width * 3, rgb.height, plane.line_size)
+            return raw, rgb.width, rgb.height
     except (OSError, ValueError, StopIteration, RuntimeError) as exc:
         log.debug(f"sticker_ads: could not decode {path.name}: {exc}")
         return None
+
+
+def _decode_gray(path: pathlib.Path) -> tuple[bytes, int, int, int] | None:
+    """Decode an image to downscaled 8-bit grayscale bytes + stride via PyAV."""
+    try:
+        import av
+    except ImportError:
+        return None
+    try:
+        with av.open(str(path)) as container:
+            frame = next(container.decode(video=0))
+            w, h = frame.width, frame.height
+            if w <= 0 or h <= 0:
+                return None
+            scale = min(1.0, _MAX_BLUR_DIM / max(w, h))
+            nw, nh = max(16, int(w * scale)), max(16, int(h * scale))
+            gray = frame.reformat(width=nw, height=nh, format="gray")
+            plane = gray.planes[0]
+            return bytes(plane), nw, nh, plane.line_size
+    except (OSError, ValueError, StopIteration, RuntimeError) as exc:
+        log.debug(f"sticker_ads: could not decode grayscale {path.name}: {exc}")
+        return None
+
+
+def laplacian_blur_score(
+    buf: bytes, w: int, h: int, stride: int | None = None
+) -> float:
+    """Variance of the discrete Laplacian on the inner 80% of an 8-bit grayscale image.
+
+    Excluding the outer 10% border ignores sharp corner watermarks (e.g.
+    ``fansly.com/...``) and letterbox bars. Heavily blurred teaser previews
+    typically score < 5, while normal photos score > 100.
+    """
+    row_stride = w if stride is None else stride
+    if w < 16 or h < 16 or len(buf) < row_stride * h:
+        return float("inf")
+    x0, x1 = max(1, w // 10), min(w - 1, w - w // 10)
+    y0, y1 = max(1, h // 10), min(h - 1, h - h // 10)
+    s = 0
+    s2 = 0
+    n = 0
+    for y in range(y0, y1):
+        row = y * row_stride
+        for x in range(x0, x1):
+            lap = (
+                4 * buf[row + x]
+                - buf[row + x - 1]
+                - buf[row + x + 1]
+                - buf[row - row_stride + x]
+                - buf[row + row_stride + x]
+            )
+            s += lap
+            s2 += lap * lap
+            n += 1
+    if n <= 0:
+        return float("inf")
+    mean = s / n
+    return (s2 / n) - mean * mean
+
+
+def is_blurred_preview(
+    path: pathlib.Path | str, threshold: float = _DEFAULT_BLUR_THRESHOLD
+) -> bool:
+    """Return True if *path* is a heavily blurred teaser preview image."""
+    decoded = _decode_gray(pathlib.Path(path))
+    if decoded is None:
+        return False
+    buf, w, h, stride = decoded
+    return laplacian_blur_score(buf, w, h, stride) < threshold
 
 
 def _detect_pill_box(

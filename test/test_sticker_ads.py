@@ -93,3 +93,23 @@ def test_detect_mention_sticker_box_hits_hot_pink_pill_white_text():
                 i = y * stride + x * 3
                 buf[i : i + 3] = bytes((250, 250, 250))
     assert sticker_ads.detect_mention_sticker_box(bytes(buf), w, h) is not None
+
+
+def test_laplacian_blur_score_separates_blurred_previews_from_sharp_images():
+    w, h = 100, 100
+    # Smooth gradient (heavily blurred) with a sharp watermark in the bottom-right 8% corner
+    blurred = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            blurred[y * w + x] = (x + y) // 2
+    for y in range(92, 100):
+        for x in range(60, 100, 2):
+            blurred[y * w + x] = 255
+    assert sticker_ads.laplacian_blur_score(bytes(blurred), w, h) < 15.0
+
+    # Sharp checkerboard edges in the center
+    sharp = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            sharp[y * w + x] = 240 if ((x // 4 + y // 4) % 2 == 0) else 20
+    assert sticker_ads.laplacian_blur_score(bytes(sharp), w, h) > 100.0
