@@ -303,6 +303,8 @@ def _kept_by_block_ads(monkeypatch, texts):
     # "user promo" in ordinary prose, not a promo line or a mention
     "every user promo code I tried worked",
     "thanks to each user promo-sharing their favourite set",
+    # first-person creator talk isn't third-person promo bait
+    "I said I'd never make an OF but here I am!",
 ])
 def test_block_ads_keeps_ordinary_posts(monkeypatch, text):
     assert _kept_by_block_ads(monkeypatch, [text]) == [text]
@@ -319,6 +321,13 @@ def test_block_ads_keeps_ordinary_posts(monkeypatch, text):
     # longer ad hashtags still count
     "#advert", "#advertisement", "#advertising", "#sponsoredpost",
     "#promotions",
+    # free vip promos and third-person "never make an OF" promo bait
+    "free vip for the next 24h", "FREE VIP link below",
+    "she said she'd never make an OF but here she is😭👇",
+    "She said she’d never make an OnlyFans but here she is",
+    "She swore she would never start an OF",
+    "Never thought she'd make an OF!!",
+    "She finally made an OnlyFans 😭👇",
 ])
 def test_block_ads_still_blocks_ads(monkeypatch, text):
     assert _kept_by_block_ads(monkeypatch, [text]) == []
