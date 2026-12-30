@@ -1,0 +1,78 @@
+"""Tests for opt-in visual + OCR mention-sticker ad detection."""
+
+from __future__ import annotations
+
+import ofscraper.__main__  # noqa: F401
+from ofscraper.utils import sticker_ads
+
+
+def _make_rgb(w: int, h: int, fill: tuple[int, int, int] = (40, 35, 30)) -> bytearray:
+    buf = bytearray(w * h * 3)
+    r, g, b = fill
+    for i in range(0, len(buf), 3):
+        buf[i] = r
+        buf[i + 1] = g
+        buf[i + 2] = b
+    return buf
+
+
+def _draw_sticker(buf: bytearray, w: int, h: int) -> None:
+    # White pill (x: 40..280, y: 50..110) with vertical OF-blue letter strokes inside
+    stride = w * 3
+    for y in range(50, 110):
+        for x in range(40, 280):
+            i = y * stride + x * 3
+            buf[i : i + 3] = bytes((250, 250, 250))
+    # Draw 12 vertical OF-blue strokes simulating "@SOMEHANDLE"
+    for idx in range(12):
+        sx = 56 + idx * 18
+        for y in range(62, 98):
+            for x in range(sx, sx + 5):
+                i = y * stride + x * 3
+                buf[i : i + 3] = bytes((10, 145, 225))
+
+
+def test_detect_mention_sticker_box_hits_white_pill_blue_text():
+    w, h = 320, 180
+    buf = _make_rgb(w, h)
+    _draw_sticker(buf, w, h)
+    box = sticker_ads.detect_mention_sticker_box(bytes(buf), w, h)
+    assert box is not None
+    x0, y0, x1, y1 = box
+    assert x1 - x0 >= 180
+    assert y1 - y0 >= 30
+
+
+def test_detect_mention_sticker_box_misses_plain_and_sky_images():
+    w, h = 320, 180
+    # Dark photo
+    assert sticker_ads.detect_mention_sticker_box(bytes(_make_rgb(w, h)), w, h) is None
+    # Solid OF-blue sky on top half, white snow on bottom half (no text strokes)
+    buf = _make_rgb(w, h, (10, 150, 230))
+    stride = w * 3
+    for y in range(h // 2, h):
+        for x in range(w):
+            i = y * stride + x * 3
+            buf[i : i + 3] = bytes((250, 250, 250))
+    assert sticker_ads.detect_mention_sticker_box(bytes(buf), w, h) is None
+
+
+def test_is_sticker_ad_respects_ocr_handle_for_self_watermark(monkeypatch, tmp_path):
+    w, h = 320, 180
+    buf = _make_rgb(w, h)
+    _draw_sticker(buf, w, h)
+    dummy = tmp_path / "img.jpg"
+    dummy.write_bytes(b"x")
+    monkeypatch.setattr(sticker_ads, "_decode_rgb", lambda _p: (bytes(buf), w, h))
+
+    # OCR reads another creator -> ad
+    monkeypatch.setattr(sticker_ads, "_ocr_crop_with_tesseract", lambda *_a: "@OTHER_CREATOR\n")
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True
+
+    # OCR reads the creator's own handle -> keep (self-watermark)
+    monkeypatch.setattr(sticker_ads, "_ocr_crop_with_tesseract", lambda *_a: "@MY_CREATOR\n")
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is False
+
+    # No OCR installed -> still blocks detected sticker
+    monkeypatch.setattr(sticker_ads, "_ocr_crop_with_tesseract", lambda *_a: None)
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True

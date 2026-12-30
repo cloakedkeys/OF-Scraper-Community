@@ -179,6 +179,7 @@ def merged_settings():
 
     # --- Ad Blocking & Filters ---
     merged.block_ads = bool(args.block_ads if args.block_ads is not None else config_data.get_block_ads())
+    merged.block_sticker_ads = bool(config_data.get_block_sticker_ads())
     merged.neg_filter = list(args.neg_filter or [])
 
     # --- Lists ---

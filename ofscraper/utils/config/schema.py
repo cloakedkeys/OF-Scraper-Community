@@ -58,6 +58,7 @@ def get_current_config_schema(config: dict = None) -> dict:
         },
         "content_filter_options": {
             "block_ads": data.get_block_ads(config=config),
+            "block_sticker_ads": data.get_block_sticker_ads(config=config),
             "file_size_max": data.get_filesize_max(config=config),
             "file_size_min": data.get_filesize_min(config=config),
             "length_max": data.get_max_length(config=config),
