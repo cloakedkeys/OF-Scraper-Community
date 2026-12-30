@@ -87,10 +87,83 @@ def is_subscription_list_enabled(account: str = "active") -> bool:
     return any(x in user_list for x in reserved) or any(x in user_list for x in scoped)
 
 
-async def _subscription_helper(c, list_keys, scrape_fn, account, *, strict=False):
+async def _fetch_subscription_page(c, endpoint_key, label, offset, *, strict=False):
+    url = of_env.getattr(endpoint_key).format(offset)
+    try:
+        log.debug(f"usernames {label} offset {offset}")
+        async with c.requests_async(url=url) as r:
+            if not (200 <= r.status < 300):
+                log.debug(f"Subscription API Error: {r.status}")
+                if strict:
+                    raise RuntimeError(f"{label} subscriptions: HTTP {r.status}")
+                return [], False, 0
+
+            response = await r.json_()
+            subs = response.get("list", [])
+            if subs:
+                fields.warn_missing(subs, fields.MODEL)
+                log.debug(
+                    f"{label} subscriptions offset {offset}: usernames found -> {list(map(lambda x: x.get('username'), subs))}"
+                )
+            has_more = response.get("hasMore") is True
+            step = _subscription_page_step(url, len(subs))
+            return subs, has_more, step
+    except asyncio.TimeoutError:
+        log.debug(f"Task timed out {url}")
+        if strict:
+            raise
+        return [], False, 0
+    except Exception:
+        if strict:
+            raise
+        log.traceback_(traceback.format_exc())
+        return [], False, 0
+
+
+async def _scrape_subscriptions_parallel(c, endpoint_key, label, subscribe_count, *, strict=False):
+    """Fetch known offset pages concurrently (bounded by session semaphore),
+    then continue sequentially if the last page still reports ``hasMore``."""
+    url0 = of_env.getattr(endpoint_key).format(0)
+    step = _subscription_page_step(url0, 10)
+    if step <= 0 or subscribe_count <= step:
+        async for batch in _scrape_subscriptions(c, endpoint_key, label, offset=0, strict=strict):
+            yield batch
+        return
+
+    offsets = list(range(0, subscribe_count, step))
+    results = await asyncio.gather(
+        *(_fetch_subscription_page(c, endpoint_key, label, off, strict=strict) for off in offsets)
+    )
+    last_has_more = False
+    for subs, has_more, _ in results:
+        if subs:
+            yield subs
+        last_has_more = has_more
+
+    if last_has_more:
+        next_offset = offsets[-1] + step
+        async for batch in _scrape_subscriptions(
+            c, endpoint_key, label, offset=next_offset, strict=strict
+        ):
+            yield batch
+
+
+async def _subscription_helper(
+    c, list_keys, scrape_fn, account, *, strict=False, subscribe_count=0, endpoint_key=None
+):
     if not is_subscription_list_enabled(account):
         return []
-    return await process_task([scrape_fn(c, strict=True)], account, strict=strict)
+    if (
+        endpoint_key
+        and subscribe_count > 0
+        and scrape_fn in (scrape_subscriptions_active, scrape_subscriptions_disabled)
+    ):
+        gen = _scrape_subscriptions_parallel(
+            c, endpoint_key, account, subscribe_count, strict=True
+        )
+    else:
+        gen = scrape_fn(c, strict=True)
+    return await process_task([gen], account, strict=strict)
 
 
 async def activeHelper(subscribe_count, c, *, strict=False):
@@ -100,6 +173,8 @@ async def activeHelper(subscribe_count, c, *, strict=False):
         scrape_subscriptions_active,
         "active",
         strict=strict,
+        subscribe_count=subscribe_count,
+        endpoint_key="subscriptionsActiveEP",
     )
 
 
@@ -110,6 +185,8 @@ async def expiredHelper(subscribe_count, c, *, strict=False):
         scrape_subscriptions_disabled,
         "expired",
         strict=strict,
+        subscribe_count=subscribe_count,
+        endpoint_key="subscriptionsExpiredEP",
     )
 
 
@@ -158,52 +235,23 @@ async def _scrape_subscriptions(c, endpoint_key, label, offset=0, *, strict=Fals
     current_offset = offset
     empty_pages = 0
     while True:
-        url = of_env.getattr(endpoint_key).format(current_offset)
-        try:
-            log.debug(f"usernames {label} offset {current_offset}")
-            async with c.requests_async(url=url) as r:
-                if not (200 <= r.status < 300):
-                    log.debug(f"Subscription API Error: {r.status}")
-                    if strict:
-                        raise RuntimeError(f"{label} subscriptions: HTTP {r.status}")
-                    break
+        subs, has_more, step = await _fetch_subscription_page(
+            c, endpoint_key, label, current_offset, strict=strict
+        )
+        if subs:
+            empty_pages = 0
+            yield subs
+        else:
+            empty_pages += 1
+            if empty_pages >= MAX_EMPTY_PAGES:
+                log.debug(
+                    f"{label} subscriptions offset {current_offset}: paging stopped after {empty_pages} consecutive empty pages"
+                )
+                break
 
-                response = await r.json_()
-                subscriptions = response.get("list", [])
-
-                if subscriptions:
-                    empty_pages = 0
-                    fields.warn_missing(subscriptions, fields.MODEL)
-                    log.debug(
-                        f"{label} subscriptions offset {current_offset}: usernames found -> {list(map(lambda x: x.get('username'), subscriptions))}"
-                    )
-                    yield subscriptions
-                else:
-                    empty_pages += 1
-                    if empty_pages >= MAX_EMPTY_PAGES:
-                        log.debug(
-                            f"{label} subscriptions offset {current_offset}: paging stopped after {empty_pages} consecutive empty pages"
-                        )
-                        break
-
-                if response.get("hasMore") is not True:
-                    break
-
-                step = _subscription_page_step(url, len(subscriptions))
-                if step <= 0:
-                    break
-                current_offset += step
-
-        except asyncio.TimeoutError:
-            log.debug(f"Task timed out {url}")
-            if strict:
-                raise
+        if not has_more or step <= 0:
             break
-        except Exception:
-            if strict:
-                raise
-            log.traceback_(traceback.format_exc())
-            break
+        current_offset += step
 
 
 async def scrape_subscriptions_active(c, offset=0, strict=False):

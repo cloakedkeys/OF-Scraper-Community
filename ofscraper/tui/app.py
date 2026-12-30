@@ -263,6 +263,8 @@ class HomeScreen(Screen[ShellAction]):
         tools_kwargs: dict[str, Any] | None = None,
         start_workspace: str | None = "scrape",
         update_checker: Callable[[], tuple[str, str] | None] | None = None,
+        cached_creators_loader: Callable[[], Sequence[CreatorRow] | None] | None = None,
+        cached_creators_saver: Callable[[Sequence[CreatorRow]], None] | None = None,
     ) -> None:
         """``start_workspace="scrape"`` opens the Run Builder over the launcher
         when the shell starts (with auth set up); Esc returns to the launcher.
@@ -280,6 +282,8 @@ class HomeScreen(Screen[ShellAction]):
         self._settings_kwargs = dict(settings_kwargs or {})
         self._tools_kwargs = dict(tools_kwargs or {})
         self._update_checker = update_checker
+        self._cached_creators_loader = cached_creators_loader
+        self._cached_creators_saver = cached_creators_saver
 
         self._cached_creators: list[CreatorRow] | None = None
         self._active_run_builder: RunBuilderScreen | None = None
@@ -410,13 +414,26 @@ class HomeScreen(Screen[ShellAction]):
             )
         return ready, summary
 
+    def _load_stale_creators(self) -> list[CreatorRow]:
+        if self._cached_creators_loader is None:
+            return []
+        try:
+            rows = self._cached_creators_loader()
+        except (OSError, ValueError):
+            return []
+        return list(rows) if rows else []
+
     def _open_run_builder(self, *, initial_config: RunConfig | None = None) -> None:
         ready, summary = self._send_to_auth_unless_ready()
         if not ready:
             return
 
         is_fansly = summary.site_key == "fansly"
-        initial = list(self._cached_creators or ())
+        initial = (
+            list(self._cached_creators)
+            if self._cached_creators is not None
+            else self._load_stale_creators()
+        )
         screen = RunBuilderScreen(
             initial,
             initial_config=initial_config,
@@ -459,6 +476,11 @@ class HomeScreen(Screen[ShellAction]):
             self.notify(f"Could not load creators: {error}", severity="error")
             return
         self._cached_creators = rows
+        if self._cached_creators_saver is not None:
+            try:
+                self._cached_creators_saver(rows)
+            except (OSError, ValueError):
+                pass
         noun = "creator" if len(rows) == 1 else "creators"
         self._set_banner(f"Loaded {len(rows)} {noun}.")
         if self._active_run_builder is not None and self._active_run_builder.is_attached:

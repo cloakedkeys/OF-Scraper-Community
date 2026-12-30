@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import ofscraper.classes.of.models as models
@@ -57,9 +58,9 @@ async def get_models(all_main_models: bool = False) -> list:
 
 async def get_via_main_list(count):
     out = []
-    active_subscriptions = await subscriptions.get_all_subscriptions(count[0])
-    expired_subscriptions = await subscriptions.get_all_subscriptions(
-        count[1], account="expired"
+    active_subscriptions, expired_subscriptions = await asyncio.gather(
+        subscriptions.get_all_subscriptions(count[0]),
+        subscriptions.get_all_subscriptions(count[1], account="expired"),
     )
     out.extend(active_subscriptions)
     out.extend(expired_subscriptions)
@@ -76,9 +77,10 @@ async def _exclude_list_members(found):
 
 async def get_via_list(count):
     out = []
-    active_subscriptions = await subscriptions.get_subscriptions(count[0])
-    expired_subscriptions = await subscriptions.get_subscriptions(
-        count[1], account="expired"
+    active_subscriptions, expired_subscriptions, other_subscriptions = await asyncio.gather(
+        subscriptions.get_subscriptions(count[0]),
+        subscriptions.get_subscriptions(count[1], account="expired"),
+        lists.get_otherlist(),
     )
     if count and len(count) >= 2:
         mismatches = []
@@ -98,7 +100,6 @@ async def get_via_list(count):
                 f"(listed vs reported: {', '.join(mismatches)})"
             )
 
-    other_subscriptions = await lists.get_otherlist()
     out.extend(active_subscriptions)
     out.extend(expired_subscriptions)
     out.extend(other_subscriptions)

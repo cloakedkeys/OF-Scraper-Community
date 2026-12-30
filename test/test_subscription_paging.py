@@ -251,6 +251,24 @@ def test_active_accepts_positional_strict():
         asyncio.run(run())
 
 
+def test_parallel_subscription_paging_fetches_all_known_offsets_and_tail():
+    server = SubscriptionServer(25, 10)
+
+    async def run():
+        return [
+            item
+            async for batch in subscriptions._scrape_subscriptions_parallel(
+                server, "subscriptionsExpiredEP", "expired", 20, strict=True
+            )
+            for item in batch
+        ]
+
+    # subscribe_count=20 fetches offsets 0 and 10 in parallel, then follows hasMore to offset 20
+    items = asyncio.run(run())
+    assert [u["id"] for u in items] == list(range(25))
+    assert server.offsets == [0, 10, 20]
+
+
 
 @pytest.mark.parametrize("next_offset", [None, 0, -1, 5])
 def test_list_members_need_an_advancing_offset(monkeypatch, next_offset):
