@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import ClassVar
 
+from textual import events, on
 from textual.actions import SkipAction
 from textual.app import App
 from textual.binding import Binding, BindingType
@@ -148,22 +149,35 @@ def _nearest(
 _THEME_CACHE_KEY = "tui_theme_v1"
 
 
+def _has_config_path() -> bool:
+    try:
+        import ofscraper.utils.settings as settings
+
+        return hasattr(settings.get_args(), "config")
+    except (ImportError, AttributeError, RuntimeError, ValueError):
+        return False
+
+
 def _load_saved_theme() -> str | None:
+    if not _has_config_path():
+        return None
     try:
         import ofscraper.utils.cache.cache as cache
 
         val = cache.get(_THEME_CACHE_KEY)
         return val if isinstance(val, str) and val else None
-    except (ImportError, OSError, ValueError):
+    except (ImportError, OSError, ValueError, AttributeError, KeyError):
         return None
 
 
 def _save_theme(theme_name: str) -> None:
+    if not _has_config_path():
+        return
     try:
         import ofscraper.utils.cache.cache as cache
 
         cache.set(_THEME_CACHE_KEY, theme_name)
-    except (ImportError, OSError, ValueError):
+    except (ImportError, OSError, ValueError, AttributeError, KeyError):
         pass
 
 
@@ -176,8 +190,8 @@ class ArrowKeysApp(App):
         Binding("t", "choose_theme", "Theme"),
     ]
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    @on(events.Mount)
+    def _apply_saved_theme(self) -> None:
         saved = _load_saved_theme()
         if saved and saved in self.available_themes:
             self.theme = saved
