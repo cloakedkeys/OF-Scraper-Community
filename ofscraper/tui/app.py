@@ -235,12 +235,14 @@ class HomeScreen(Screen[ShellAction]):
     """Top-level workspace launcher with async creator loading and site/profile cache invalidation."""
 
     BINDINGS: ClassVar[list[Binding]] = [
-        Binding("1", "open_scrape", "Scrape"),
-        Binding("2", "open_check", "Check"),
-        Binding("3", "open_live", "Livestreams"),
-        Binding("4", "open_manual", "Manual"),
-        Binding("5", "open_tools", "Tools"),
-        Binding("6", "open_settings", "Settings"),
+        # 1-6 are already labeled on the six launcher cards and in `?` Help;
+        # keeping them out of the footer prevents right-edge clipping at 80 cols.
+        Binding("1", "open_scrape", "Scrape", show=False),
+        Binding("2", "open_check", "Check", show=False),
+        Binding("3", "open_live", "Livestreams", show=False),
+        Binding("4", "open_manual", "Manual", show=False),
+        Binding("5", "open_tools", "Tools", show=False),
+        Binding("6", "open_settings", "Settings", show=False),
         Binding("r", "refresh_creators", "Refresh"),
         Binding("s", "switch_site", "Site"),
         Binding("p", "switch_profile", "Profile"),
