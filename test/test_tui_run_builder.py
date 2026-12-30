@@ -721,10 +721,22 @@ def test_run_builder_shows_loading_state_until_creators_arrive():
             assert table.loading is True
             assert "Loading creators" in str(count.render())
 
+            screen.set_load_progress(30, 76)
+            await pilot.pause()
+            assert "Loading creators... 30 / 76" in str(count.render())
+
             screen.set_creators(_sample_creators())
             await pilot.pause()
             assert table.loading is False
             assert f"Selected: 0 / {len(_sample_creators())}" in str(count.render())
+
+            # Background refresh on cached creators appends a Refreshing indicator
+            screen.set_load_progress(40, 76)
+            await pilot.pause()
+            assert "Refreshing 40 / 76..." in str(count.render())
+            screen.set_creators(_sample_creators())
+            await pilot.pause()
+            assert "Refreshing" not in str(count.render())
 
     asyncio.run(_exercise())
 

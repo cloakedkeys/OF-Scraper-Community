@@ -378,6 +378,8 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
         self._snapshot: StatusSnapshot | None = snapshot
         self._is_fansly: bool = is_fansly
         self._loading: bool = loading
+        self._refreshing: bool = False
+        self._load_progress: tuple[int, int] | None = None
         self._presets_loader = presets_loader
         self._preset_saver = preset_saver
 
@@ -392,13 +394,25 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
     def set_loading(self, loading: bool) -> None:
         """Toggle the creator table loading indicator while subscriptions are fetched."""
         self._loading = loading
+        if not loading:
+            self._refreshing = False
+            self._load_progress = None
         if self.is_mounted:
             self.query_one("#rb_creator_table", DataTableExtended).loading = loading
+            self._refresh_selection_count()
+
+    def set_load_progress(self, loaded: int, total: int) -> None:
+        """Update the live creator fetch progress counter (``loaded / total``)."""
+        self._refreshing = True
+        self._load_progress = (loaded, total)
+        if self.is_mounted:
             self._refresh_selection_count()
 
     def set_creators(self, creators: Sequence[CreatorRow]) -> None:
         """Replace the displayed creators list (used by async loader / site switch)."""
         self._loading = False
+        self._refreshing = False
+        self._load_progress = None
         self._creators = list(creators)
         valid_names = {c.username for c in self._creators}
         self._selected_usernames.intersection_update(valid_names)
@@ -747,19 +761,32 @@ class RunBuilderScreen(Screen[RunBuilderResult | None]):
 
     def _refresh_selection_count(self) -> None:
         if self._loading and not self._creators:
-            self.query_one("#rb_selection_count", Static).update("Loading creators...")
+            if self._load_progress is not None:
+                loaded, total = self._load_progress
+                if total > 0:
+                    msg = f"Loading creators... {loaded} / {total}"
+                elif loaded > 0:
+                    msg = f"Loading creators... {loaded}"
+                else:
+                    msg = "Loading creators..."
+            else:
+                msg = "Loading creators..."
+            self.query_one("#rb_selection_count", Static).update(msg)
             return
         total = len(self._creators)
         shown = len(self._visible_creators)
         selected = len(self._selected_usernames)
         if shown == total:
-            self.query_one("#rb_selection_count", Static).update(
-                f"Selected: {selected} / {total}"
-            )
+            base = f"Selected: {selected} / {total}"
         else:
-            self.query_one("#rb_selection_count", Static).update(
-                f"Selected: {selected} / {total} (showing {shown})"
-            )
+            base = f"Selected: {selected} / {total} (showing {shown})"
+        if self._refreshing:
+            if self._load_progress is not None and self._load_progress[1] > 0:
+                loaded, expected = self._load_progress
+                base += f"  •  Refreshing {loaded} / {expected}..."
+            else:
+                base += "  •  Refreshing..."
+        self.query_one("#rb_selection_count", Static).update(base)
 
     def _refresh_preview(self) -> None:
         cfg = self.current_config()
