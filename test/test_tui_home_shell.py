@@ -548,3 +548,28 @@ def test_a_failed_creator_load_shows_an_error_and_keeps_the_shell_open(error):
             assert any("Could not load creators" in n.message for n in app._notifications)
 
     asyncio.run(_exercise())
+
+
+def test_home_shell_shows_update_banner_and_toast_when_newer_version_available():
+    _state, snap_loader, auth_loader, switch_site, switch_profile, creators_loader = _make_state()
+
+    async def _exercise():
+        app = OFScraperApp(
+            snapshot_loader=snap_loader,
+            creators_loader=creators_loader,
+            auth_loader=auth_loader,
+            site_switcher=switch_site,
+            profile_switcher=switch_profile,
+            start_workspace=None,
+            update_checker=lambda: ("3.20.0", "https://pypi.org/project/ofscraper-community/"),
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            banner = app.screen.query_one("#home_banner", Static)
+            assert not banner.has_class("-hidden")
+            assert "3.20.0" in str(banner.render())
+            assert any("3.20.0" in n.message for n in app._notifications)
+
+    asyncio.run(_exercise())

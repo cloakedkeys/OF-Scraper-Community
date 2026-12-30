@@ -262,6 +262,7 @@ class HomeScreen(Screen[ShellAction]):
         settings_kwargs: dict[str, Any] | None = None,
         tools_kwargs: dict[str, Any] | None = None,
         start_workspace: str | None = "scrape",
+        update_checker: Callable[[], tuple[str, str] | None] | None = None,
     ) -> None:
         """``start_workspace="scrape"`` opens the Run Builder over the launcher
         when the shell starts (with auth set up); Esc returns to the launcher.
@@ -278,6 +279,7 @@ class HomeScreen(Screen[ShellAction]):
         self._run_builder_kwargs = dict(run_builder_kwargs or {})
         self._settings_kwargs = dict(settings_kwargs or {})
         self._tools_kwargs = dict(tools_kwargs or {})
+        self._update_checker = update_checker
 
         self._cached_creators: list[CreatorRow] | None = None
         self._active_run_builder: RunBuilderScreen | None = None
@@ -323,8 +325,32 @@ class HomeScreen(Screen[ShellAction]):
 
     def on_mount(self) -> None:
         self._sync_compact(self.size.width or (self.app.size.width if self.app else COMPACT_WIDTH))
+        if self._update_checker is not None:
+            self._check_for_update()
         if self._start_workspace == "scrape":
             self.call_after_refresh(self._open_start_workspace)
+
+    @work(thread=True)
+    def _check_for_update(self) -> None:
+        checker = self._update_checker
+        if checker is None:
+            return
+        try:
+            result = checker()
+        except (OSError, ValueError, RuntimeError, KeyError):
+            return
+        if not result:
+            return
+        new_version, url = result
+        self.app.call_from_thread(self._show_update_notice, new_version, url)
+
+    def _show_update_notice(self, new_version: str, url: str) -> None:
+        if not self.is_attached:
+            return
+        msg = f"New version of OF-Scraper available: {new_version} — {url}"
+        if not self._initial_banner_error and not self._initial_banner:
+            self._set_banner(msg, error=False)
+        self.app.notify(msg, title="Update Available", severity="information", timeout=10)
 
     def _open_start_workspace(self) -> None:
         # without auth, the launcher stays up: Scrape would only send the
@@ -600,5 +626,9 @@ class OFScraperApp(LogCrashesMixin, ArrowKeysApp, App[ShellAction | None]):
 def launch_home_shell(**kwargs: Any) -> ShellAction | None:
     """Launch the unified OF-Scraper TUI shell and return the chosen :class:`ShellAction`."""
     require_tui("OF-Scraper Home Shell")
+    if "update_checker" not in kwargs:
+        import ofscraper.utils.logs.logs as logs
+
+        kwargs["update_checker"] = logs.fetch_newer_version
     app = OFScraperApp(**kwargs)
     return app.run()
