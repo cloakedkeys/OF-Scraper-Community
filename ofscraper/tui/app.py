@@ -454,6 +454,12 @@ class HomeScreen(Screen[ShellAction]):
 
     @work(thread=True, exclusive=True, group="creators")
     def _fetch_creators_worker(self) -> None:
+        import ofscraper.utils.events as events
+
+        def _on_progress(*, loaded: int = 0, total: int = 0) -> None:
+            self.app.call_from_thread(self._update_creators_progress, loaded, total)
+
+        events.subscribe("creators_progress", _on_progress)
         try:
             rows = list(self._creators_loader())
         except SystemExit as exc:  # the login was rejected and no one can be asked
@@ -462,7 +468,16 @@ class HomeScreen(Screen[ShellAction]):
         except Exception as exc:  # noqa: BLE001 - shown on the screen; raising here would end the whole TUI
             self.app.call_from_thread(self._finish_creators_load, None, f"{type(exc).__name__}: {exc}")
             return
+        finally:
+            events.unsubscribe("creators_progress", _on_progress)
         self.app.call_from_thread(self._finish_creators_load, rows, None)
+
+    def _update_creators_progress(self, loaded: int, total: int) -> None:
+        if not self.is_attached:
+            return
+        rb = self._active_run_builder
+        if rb is not None and rb.is_attached and hasattr(rb, "set_load_progress"):
+            rb.set_load_progress(loaded, total)
 
     def _finish_creators_load(
         self,

@@ -11,18 +11,57 @@ r"""
 
 import asyncio
 import logging
+import threading
 import traceback
 from urllib.parse import parse_qs, urlsplit
 
 import ofscraper.classes.of.fields as fields
 import ofscraper.data.api.subscriptions.common as common
 import ofscraper.managers.manager as manager
+import ofscraper.utils.events as events
 import ofscraper.utils.of_env.of_env as of_env
 from ofscraper.utils.context.run_async import run
 from ofscraper.utils.live.updater import userlist
 
 log = logging.getLogger("shared")
 MAX_EMPTY_PAGES = 5
+
+_progress_lock = threading.Lock()
+_progress_loaded = 0
+_progress_total = 0
+_progress_active = False
+
+
+def begin_progress(total: int) -> None:
+    """Start tracking live creator-fetch progress for subscribers (e.g. TUI)."""
+    global _progress_loaded, _progress_total, _progress_active
+    with _progress_lock:
+        _progress_loaded = 0
+        _progress_total = max(0, int(total or 0))
+        _progress_active = True
+        total_now = _progress_total
+    events.emit_sync("creators_progress", loaded=0, total=total_now)
+
+
+def report_progress(delta: int) -> None:
+    """Increment the loaded creator count and emit a ``creators_progress`` event."""
+    global _progress_loaded
+    if delta <= 0:
+        return
+    with _progress_lock:
+        if not _progress_active:
+            return
+        _progress_loaded += delta
+        loaded = min(_progress_loaded, _progress_total) if _progress_total else _progress_loaded
+        total = _progress_total
+    events.emit_sync("creators_progress", loaded=loaded, total=total)
+
+
+def end_progress() -> None:
+    """Stop tracking creator-fetch progress."""
+    global _progress_active
+    with _progress_lock:
+        _progress_active = False
 
 
 @run
@@ -131,11 +170,26 @@ async def _scrape_subscriptions_parallel(c, endpoint_key, label, subscribe_count
         return
 
     offsets = list(range(0, subscribe_count, step))
-    results = await asyncio.gather(
-        *(_fetch_subscription_page(c, endpoint_key, label, off, strict=strict) for off in offsets)
-    )
+
+    async def _fetch_indexed(idx: int, off: int):
+        subs, has_more, page_step = await _fetch_subscription_page(
+            c, endpoint_key, label, off, strict=strict
+        )
+        if subs:
+            report_progress(len(subs))
+        return idx, subs, has_more, page_step
+
+    ordered: list[tuple[list, bool] | None] = [None] * len(offsets)
+    tasks = [asyncio.create_task(_fetch_indexed(i, off)) for i, off in enumerate(offsets)]
+    for fut in asyncio.as_completed(tasks):
+        idx, subs, has_more, _ = await fut
+        ordered[idx] = (subs, has_more)
+
     last_has_more = False
-    for subs, has_more, _ in results:
+    for entry in ordered:
+        if entry is None:
+            continue
+        subs, has_more = entry
         if subs:
             yield subs
         last_has_more = has_more
@@ -240,6 +294,7 @@ async def _scrape_subscriptions(c, endpoint_key, label, offset=0, *, strict=Fals
         )
         if subs:
             empty_pages = 0
+            report_progress(len(subs))
             yield subs
         else:
             empty_pages += 1
