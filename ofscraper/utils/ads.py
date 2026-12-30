@@ -85,5 +85,6 @@ def get_ad_key_words():
         r"(?:make|start|join|create|open|get|do)\s+(?:an?\s+)?(?:of|onlyfans|fansly)\b"
         r"|\b(?:never\s+thought\s+she(?:'d|\u2019d|\s+would)|she\s+finally)\s+"
         r"(?:make|made|start|started|join|joined|create|created|open|opened|get|got)\s+"
-        r"(?:an?\s+)?(?:of|onlyfans|fansly)\b)"
+        r"(?:an?\s+)?(?:of|onlyfans|fansly)\b"
+        r"|\btip\s+\$\d+[^.\n]{0,80}\bwin\s+(?:a|an)\b)"
     )

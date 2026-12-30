@@ -17,8 +17,8 @@ import tempfile
 log = logging.getLogger("shared")
 
 _MAX_SCAN_WIDTH = 480
-_MIN_BLUE_ON_WHITE_PTS = 120
-_MIN_WHITE_RATIO = 0.25
+_MIN_FG_ON_BG_PTS = 120
+_MIN_BG_RATIO = 0.20
 _MIN_STROKES = 12
 _MIN_BOX_WIDTH = 40
 _HANDLE_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{2,})")
@@ -28,8 +28,12 @@ def _is_of_blue(r: int, g: int, b: int) -> bool:
     return b > 150 and g > 90 and r < 75 and (b - r) > 105 and (b - g) > 15
 
 
+def _is_hot_pink(r: int, g: int, b: int) -> bool:
+    return r > 205 and b > 175 and g < 115 and (r - g) > 100 and (b - g) > 80
+
+
 def _is_near_white(r: int, g: int, b: int) -> bool:
-    return r > 230 and g > 230 and b > 230
+    return r > 225 and g > 225 and b > 225
 
 
 def _decode_rgb(path: pathlib.Path) -> tuple[bytes, int, int] | None:
@@ -55,27 +59,28 @@ def _decode_rgb(path: pathlib.Path) -> tuple[bytes, int, int] | None:
         return None
 
 
-def detect_mention_sticker_box(
-    raw: bytes, w: int, h: int
+def _detect_pill_box(
+    raw: bytes,
+    w: int,
+    h: int,
+    is_fg,
+    is_bg,
 ) -> tuple[int, int, int, int] | None:
-    """Return ``(x0, y0, x1, y1)`` of a white-pill + OF-blue mention sticker, or ``None``."""
-    if w < 16 or h < 16 or len(raw) < w * h * 3:
-        return None
     stride = w * 3
     pts: list[tuple[int, int]] = []
     for y in range(4, h - 4):
         row = y * stride
         for x in range(4, w - 4):
             i = row + x * 3
-            if not _is_of_blue(raw[i], raw[i + 1], raw[i + 2]):
+            if not is_fg(raw[i], raw[i + 1], raw[i + 2]):
                 continue
             for dy, dx in ((-4, 0), (4, 0), (0, -4), (0, 4)):
                 ni = (y + dy) * stride + (x + dx) * 3
-                if _is_near_white(raw[ni], raw[ni + 1], raw[ni + 2]):
+                if is_bg(raw[ni], raw[ni + 1], raw[ni + 2]):
                     pts.append((x, y))
                     break
 
-    if len(pts) < _MIN_BLUE_ON_WHITE_PTS:
+    if len(pts) < _MIN_FG_ON_BG_PTS:
         return None
 
     xs = [p[0] for p in pts]
@@ -88,33 +93,44 @@ def detect_mention_sticker_box(
     x0, x1 = max(0, min(xs) - 4), min(w - 1, max(xs) + 4)
     y0, y1 = max(0, min(ys) - 4), min(h - 1, max(ys) + 4)
 
-    box_white = 0
+    box_bg = 0
     box_total = 0
     for y in range(y0, y1 + 1, 2):
         row = y * stride
         for x in range(x0, x1 + 1, 2):
             i = row + x * 3
             box_total += 1
-            if _is_near_white(raw[i], raw[i + 1], raw[i + 2]):
-                box_white += 1
-    if box_white / max(1, box_total) < _MIN_WHITE_RATIO:
+            if is_bg(raw[i], raw[i + 1], raw[i + 2]):
+                box_bg += 1
+    if box_bg / max(1, box_total) < _MIN_BG_RATIO:
         return None
 
     strokes = 0
     step_y = max(1, bh // 10)
     for y in range(y0, y1 + 1, step_y):
         row = y * stride
-        prev_blue = False
+        prev_fg = False
         for x in range(x0, x1 + 1):
             i = row + x * 3
-            is_blue = _is_of_blue(raw[i], raw[i + 1], raw[i + 2])
-            if is_blue and not prev_blue:
+            fg = is_fg(raw[i], raw[i + 1], raw[i + 2])
+            if fg and not prev_fg:
                 strokes += 1
-            prev_blue = is_blue
+            prev_fg = fg
     if strokes < _MIN_STROKES:
         return None
 
     return (x0, y0, x1, y1)
+
+
+def detect_mention_sticker_box(
+    raw: bytes, w: int, h: int
+) -> tuple[int, int, int, int] | None:
+    """Return ``(x0, y0, x1, y1)`` of a white/blue or pink/white promo pill sticker, or ``None``."""
+    if w < 16 or h < 16 or len(raw) < w * h * 3:
+        return None
+    return _detect_pill_box(raw, w, h, _is_of_blue, _is_near_white) or _detect_pill_box(
+        raw, w, h, _is_near_white, _is_hot_pink
+    )
 
 
 def has_mention_sticker(path: pathlib.Path | str) -> bool:

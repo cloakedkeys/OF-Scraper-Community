@@ -328,6 +328,9 @@ def test_block_ads_keeps_ordinary_posts(monkeypatch, text):
     "She swore she would never start an OF",
     "Never thought she'd make an OF!!",
     "She finally made an OnlyFans 😭👇",
+    # tip-to-win bundle promo games
+    "Tip $10 and pick a part of my body you would cum on and win a super sexy bundle!",
+    "Or tip $20 if you could cum all over me and win an extra large special bundle with all!",
 ])
 def test_block_ads_still_blocks_ads(monkeypatch, text):
     assert _kept_by_block_ads(monkeypatch, [text]) == []

@@ -76,3 +76,20 @@ def test_is_sticker_ad_respects_ocr_handle_for_self_watermark(monkeypatch, tmp_p
     # No OCR installed -> still blocks detected sticker
     monkeypatch.setattr(sticker_ads, "_ocr_crop_with_tesseract", lambda *_a: None)
     assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is True
+
+
+def test_detect_mention_sticker_box_hits_hot_pink_pill_white_text():
+    w, h = 320, 180
+    buf = _make_rgb(w, h)
+    stride = w * 3
+    for y in range(50, 110):
+        for x in range(40, 280):
+            i = y * stride + x * 3
+            buf[i : i + 3] = bytes((245, 55, 220))
+    for idx in range(12):
+        sx = 56 + idx * 18
+        for y in range(62, 98):
+            for x in range(sx, sx + 5):
+                i = y * stride + x * 3
+                buf[i : i + 3] = bytes((250, 250, 250))
+    assert sticker_ads.detect_mention_sticker_box(bytes(buf), w, h) is not None
