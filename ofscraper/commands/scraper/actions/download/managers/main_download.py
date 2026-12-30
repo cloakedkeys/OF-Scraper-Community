@@ -328,6 +328,7 @@ class MainDownloadManager(DownloadManager):
                     await self._force_download(
                         ele, username, model_id, skip_permanent=True
                     )
+                    await self._total_change_helper(0)
                     return "forced_skipped", 0
                 if check_blur and await asyncio.to_thread(
                     sticker_ads.is_blurred_preview, pathlib.Path(temp)
@@ -340,6 +341,7 @@ class MainDownloadManager(DownloadManager):
                     await self._force_download(
                         ele, username, model_id, skip_permanent=True
                     )
+                    await self._total_change_helper(0)
                     return "forced_skipped", 0
 
         self.ctx.log.debug(

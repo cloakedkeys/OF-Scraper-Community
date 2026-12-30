@@ -8,6 +8,7 @@ Run as ``ofscraper db scan-ads [PATH]`` or ``ofscraper scan_ads [PATH]``
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import pathlib
 import shutil
@@ -102,7 +103,7 @@ def _sync_removed_files_to_dbs(root: pathlib.Path, removed_paths: Sequence[pathl
     updated = 0
     for db_path in dbs:
         try:
-            with sqlite3.connect(str(db_path)) as conn:
+            with contextlib.closing(sqlite3.connect(str(db_path))) as conn, conn:
                 cols = {row[1] for row in conn.execute("PRAGMA table_info(medias)")}
                 if not {"filename", "directory", "downloaded"}.issubset(cols):
                     continue
@@ -120,7 +121,6 @@ def _sync_removed_files_to_dbs(root: pathlib.Path, removed_paths: Sequence[pathl
                             (directory, filename),
                         )
                     updated += max(0, cur.rowcount)
-                conn.commit()
         except sqlite3.Error:
             continue
     return updated
