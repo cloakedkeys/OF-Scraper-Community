@@ -92,29 +92,34 @@ class mainManager:
                     exit_manager.shutdown()
                 raise
             return
-        # imported here, not at the top: the commands import the classes and
-        # helpers that import this module, so loading them here made those
-        # fail to import on their own
-        import ofscraper.commands.check as check
-        import ofscraper.commands.manual as manual
-        import ofscraper.commands.metadata.metadata as metadata
-        import ofscraper.commands.scraper.scraper as actions
-        from ofscraper.commands.db import db
-
-        if settings.get_settings().command in [
+        # imported lazily per command: the commands import the classes and
+        # helpers that import this module, and skipping unused commands keeps
+        # startup fast
+        cmd = settings.get_settings().command
+        if cmd in [
             "post_check",
             "msg_check",
             "paid_check",
             "story_check",
         ]:
+            import ofscraper.commands.check as check
+
             check.checker()
-        elif settings.get_settings().command == "metadata":
+        elif cmd == "metadata":
+            import ofscraper.commands.metadata.metadata as metadata
+
             metadata.process_selected_areas()
-        elif settings.get_settings().command == "manual":
+        elif cmd == "manual":
+            import ofscraper.commands.manual as manual
+
             manual.manual_download()
-        elif settings.get_settings().command == "db":
+        elif cmd == "db":
+            from ofscraper.commands.db import db
+
             db()
         else:
+            import ofscraper.commands.scraper.scraper as actions
+
             actions.main()
 
     def print_name(self):
