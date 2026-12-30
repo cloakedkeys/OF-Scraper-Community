@@ -294,7 +294,7 @@ class RunMonitorScreen(Screen[list[FailedItem]]):
                             id="rm_log_view", max_lines=MAX_LOG_ENTRIES, markup=False, wrap=True, min_width=0
                         )
 
-        yield Footer(show_command_palette=False)  # its pinned hint covered the last key
+        yield Footer()
 
     def on_mount(self) -> None:
         creator_table = self.query_one("#rm_creator_table", DataTableExtended)
