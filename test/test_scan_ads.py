@@ -57,3 +57,34 @@ def test_tools_model_runs_scan_ads_preview(monkeypatch, tmp_path):
     res = tools_model.run_maintenance_tool("scan_ads", target_path=str(tmp_path), apply=False)
     assert res.ok is True
     assert res.tool == "scan_ads"
+
+
+def test_scan_ads_apply_syncs_user_data_db(monkeypatch, tmp_path):
+    import sqlite3
+
+    creator_dir = tmp_path / "alice" / "Images"
+    creator_dir.mkdir(parents=True)
+    ad_img = creator_dir / "promo.jpg"
+    ad_img.write_bytes(b"ad-bytes")
+
+    db_path = tmp_path / "alice" / "user_data.db"
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            "CREATE TABLE medias (media_id INTEGER, directory TEXT, filename TEXT, "
+            "size INTEGER, downloaded INTEGER, skip_permanent INTEGER)"
+        )
+        conn.execute(
+            "INSERT INTO medias VALUES (1, ?, ?, 8, 1, NULL)",
+            (str(creator_dir), "promo.jpg"),
+        )
+        conn.commit()
+
+    monkeypatch.setattr(scan_ads.sticker_ads, "is_sticker_ad", lambda *_a, **_k: True)
+    monkeypatch.setattr(scan_ads.sticker_ads, "is_blurred_preview", lambda *_a, **_k: False)
+
+    assert scan_ads.main([str(tmp_path), "--apply"]) == 0
+    with sqlite3.connect(str(db_path)) as conn:
+        row = conn.execute(
+            "SELECT directory, filename, size, downloaded, skip_permanent FROM medias WHERE media_id = 1"
+        ).fetchone()
+    assert row == (None, None, None, 1, 1)

@@ -1,8 +1,8 @@
 """Offline tool to scan an existing downloaded library for visual promo ads and blurred previews.
 
-Run as ``ofscraper scan-ads [PATH]`` (dry-run by default). Pass ``--apply`` to
-move flagged files safely into ``<PATH>/_quarantined_ads/`` (or ``--delete``
-to remove them permanently).
+Run as ``ofscraper db scan-ads [PATH]`` or ``ofscraper scan_ads [PATH]``
+(dry-run by default). Pass ``--apply`` to move flagged files safely into
+``<PATH>/_quarantined_ads/`` (or ``--delete`` to remove them permanently).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import argparse
 import json
 import pathlib
 import shutil
+import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -85,6 +86,46 @@ def _quarantine_file(root: pathlib.Path, path: pathlib.Path, dest_root: pathlib.
     return target
 
 
+def _sync_removed_files_to_dbs(root: pathlib.Path, removed_paths: Sequence[pathlib.Path]) -> int:
+    """Mark quarantined/deleted files as permanently skipped (or not downloaded)
+    in any ``user_data.db`` under *root* so ``ofscraper db verify`` stays in sync."""
+    if not removed_paths:
+        return 0
+    dbs = sorted(p for p in root.rglob("user_data.db") if p.is_file())
+    if not dbs:
+        return 0
+    targets = {
+        (str(p.parent), p.name) for p in removed_paths
+    } | {
+        (str(p.parent.resolve()), p.name) for p in removed_paths
+    }
+    updated = 0
+    for db_path in dbs:
+        try:
+            with sqlite3.connect(str(db_path)) as conn:
+                cols = {row[1] for row in conn.execute("PRAGMA table_info(medias)")}
+                if not {"filename", "directory", "downloaded"}.issubset(cols):
+                    continue
+                has_skip_perm = "skip_permanent" in cols
+                for directory, filename in targets:
+                    if has_skip_perm:
+                        cur = conn.execute(
+                            "UPDATE medias SET directory = NULL, filename = NULL, size = NULL, "
+                            "skip_permanent = 1 WHERE directory = ? AND filename = ?",
+                            (directory, filename),
+                        )
+                    else:
+                        cur = conn.execute(
+                            "UPDATE medias SET downloaded = 0 WHERE directory = ? AND filename = ?",
+                            (directory, filename),
+                        )
+                    updated += max(0, cur.rowcount)
+                conn.commit()
+        except sqlite3.Error:
+            continue
+    return updated
+
+
 def build_parser() -> argparse.ArgumentParser:
     import ofscraper.commands.tools as tools
 
@@ -142,15 +183,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     action = "preview"
     moved_to: pathlib.Path | None = None
+    db_rows_updated = 0
     if args.delete:
         action = "deleted"
         for hit in hits:
             hit.path.unlink(missing_ok=True)
+        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits])
     elif args.apply or args.quarantine:
         action = "quarantined"
         moved_to = pathlib.Path(args.quarantine).expanduser() if args.quarantine else (root / _QUARANTINE_DIRNAME)
         for hit in hits:
             _quarantine_file(root, hit.path, moved_to)
+        db_rows_updated = _sync_removed_files_to_dbs(root, [h.path for h in hits])
 
     if args.as_json:
         payload = {
@@ -159,6 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "flagged": len(hits),
             "action": action,
             "quarantine_dir": str(moved_to) if moved_to else None,
+            "db_rows_updated": db_rows_updated,
             "hits": [
                 {"path": str(h.path), "reason": h.reason, "bytes": h.size_bytes}
                 for h in hits

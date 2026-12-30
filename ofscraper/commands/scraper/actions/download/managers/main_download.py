@@ -323,16 +323,24 @@ class MainDownloadManager(DownloadManager):
                     self.ctx.log.info(
                         f"[{username}] Skipped image with promo mention sticker: {pathlib.Path(path_to_file).name}"
                     )
+                    ele.download_reason = "promo_sticker_ad"
                     pathlib.Path(temp).unlink(missing_ok=True)
-                    return "skipped", 0
+                    await self._force_download(
+                        ele, username, model_id, skip_permanent=True
+                    )
+                    return "forced_skipped", 0
                 if check_blur and await asyncio.to_thread(
                     sticker_ads.is_blurred_preview, pathlib.Path(temp)
                 ):
                     self.ctx.log.info(
                         f"[{username}] Skipped heavily blurred preview image: {pathlib.Path(path_to_file).name}"
                     )
+                    ele.download_reason = "blurred_preview"
                     pathlib.Path(temp).unlink(missing_ok=True)
-                    return "skipped", 0
+                    await self._force_download(
+                        ele, username, model_id, skip_permanent=True
+                    )
+                    return "forced_skipped", 0
 
         self.ctx.log.debug(
             f"{common_logs.get_medialog(ele)} renaming {pathlib.Path(temp).absolute()} -> {path_to_file}"

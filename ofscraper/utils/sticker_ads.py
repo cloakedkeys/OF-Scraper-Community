@@ -428,6 +428,66 @@ def is_ocr_ad_text(text: str, creator_username: str | None = None) -> bool:
     return False
 
 
+def has_text_overlay_rgb(raw: bytes, w: int, h: int) -> bool:
+    """Fast visual pre-filter for overlaid promo text (white caption banner,
+    dark caption bar, or bright hot-pink price-menu text) so full-image OCR
+    is never spawned on ordinary photos."""
+    if w < 16 or h < 16 or len(raw) < w * h * 3:
+        return False
+    stride = w * 3
+    # 1. White caption banner (e.g. bottom/top white card with dark text strokes)
+    white_band_rows = 0
+    white_dark_strokes = 0
+    # 2. Dark caption bar with crisp white text (e.g. black rounded header bar)
+    dark_white_strokes = 0
+    dark_band_rows = 0
+    # 3. Saturated neon/hot-pink text strokes over a photo (e.g. "Cock Rates: $8")
+    pink_pts = 0
+    pink_strokes = 0
+
+    for y in range(0, h, 2):
+        row = y * stride
+        row_white = 0
+        row_dark = 0
+        prev_white = False
+        prev_dark = False
+        prev_pink = False
+        for x in range(w):
+            i = row + x * 3
+            r, g, b = raw[i], raw[i + 1], raw[i + 2]
+            hi = max(r, g, b)
+            lo = min(r, g, b)
+            sat = hi - lo
+            is_white = r >= 230 and g >= 230 and b >= 230 and sat <= 20
+            is_dark = hi <= 45 and sat <= 25
+            is_pink = _is_hot_pink(r, g, b)
+            if is_white:
+                row_white += 1
+                if prev_dark:
+                    dark_white_strokes += 1
+            elif is_dark:
+                row_dark += 1
+                if prev_white:
+                    white_dark_strokes += 1
+            elif is_pink:
+                pink_pts += 1
+                if not prev_pink:
+                    pink_strokes += 1
+            prev_white = is_white
+            prev_dark = is_dark
+            prev_pink = is_pink
+        if row_white / w >= 0.65:
+            white_band_rows += 1
+        if row_dark / w >= 0.35:
+            dark_band_rows += 1
+
+    sampled_h = max(1, (h + 1) // 2)
+    has_white_banner = white_band_rows >= max(4, sampled_h // 12) and white_dark_strokes >= _MIN_STROKES
+    has_dark_banner = dark_band_rows >= max(4, sampled_h // 14) and dark_white_strokes >= _MIN_STROKES
+    has_pink_text = pink_pts >= _MIN_FG_ON_BG_PTS and pink_strokes >= _MIN_STROKES
+    return has_white_banner or has_dark_banner or has_pink_text
+
+
 def is_sticker_ad(path: pathlib.Path | str, creator_username: str | None = None) -> bool:
     """Return True if *path* is a promo sticker, DM/review text screenshot, or
     contains OCR-detected ad text (skips self-watermarks when OCR is available)."""
@@ -445,6 +505,8 @@ def is_sticker_ad(path: pathlib.Path | str, creator_username: str | None = None)
         return True
     if is_text_screenshot_rgb(raw, w, h):
         return True
+    if not has_text_overlay_rgb(raw, w, h):
+        return False
     ocr_text = _ocr_image_with_tesseract(raw, w, h)
     if ocr_text and is_ocr_ad_text(ocr_text, creator_username):
         return True

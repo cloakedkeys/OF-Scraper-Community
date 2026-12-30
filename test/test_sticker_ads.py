@@ -130,12 +130,46 @@ def test_is_text_screenshot_rgb_hits_light_chat_screenshot_and_misses_photos():
     assert sticker_ads.is_text_screenshot_rgb(bytes(_make_rgb(w, h, (60, 50, 45))), w, h) is False
 
 
-def test_is_sticker_ad_uses_full_image_ocr_for_bare_text_ads(monkeypatch, tmp_path):
+def _draw_white_caption_banner(buf: bytearray, w: int, h: int) -> None:
+    stride = w * 3
+    for y in range(h - 40, h - 4):
+        for x in range(10, w - 10):
+            i = y * stride + x * 3
+            buf[i : i + 3] = bytes((250, 250, 250))
+    for idx in range(18):
+        sx = 20 + idx * 11
+        for y in range(h - 32, h - 12):
+            for x in range(sx, sx + 2):
+                i = y * stride + x * 3
+                buf[i : i + 3] = bytes((25, 25, 25))
+
+
+def test_is_sticker_ad_skips_full_image_ocr_on_ordinary_photos(monkeypatch, tmp_path):
     w, h = 240, 160
     plain = bytes(_make_rgb(w, h, (60, 50, 45)))
-    dummy = tmp_path / "selfie.jpg"
+    dummy = tmp_path / "plain_selfie.jpg"
     dummy.write_bytes(b"x")
     monkeypatch.setattr(sticker_ads, "_decode_rgb", lambda _p: (plain, w, h))
+
+    ocr_calls = 0
+
+    def fail_if_called(*_a):
+        nonlocal ocr_calls
+        ocr_calls += 1
+        return "Cock Rates: $8"
+
+    monkeypatch.setattr(sticker_ads, "_ocr_image_with_tesseract", fail_if_called)
+    assert sticker_ads.is_sticker_ad(dummy, creator_username="my_creator") is False
+    assert ocr_calls == 0
+
+
+def test_is_sticker_ad_uses_full_image_ocr_for_bare_text_ads(monkeypatch, tmp_path):
+    w, h = 240, 160
+    banner_buf = _make_rgb(w, h, (60, 50, 45))
+    _draw_white_caption_banner(banner_buf, w, h)
+    dummy = tmp_path / "selfie.jpg"
+    dummy.write_bytes(b"x")
+    monkeypatch.setattr(sticker_ads, "_decode_rgb", lambda _p: (bytes(banner_buf), w, h))
 
     # Bare pink text over selfie: "Cock Rates: Write $8 Audio $12"
     monkeypatch.setattr(

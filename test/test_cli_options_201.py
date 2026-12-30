@@ -305,6 +305,8 @@ def _kept_by_block_ads(monkeypatch, texts):
     "thanks to each user promo-sharing their favourite set",
     # first-person creator talk isn't third-person promo bait
     "I said I'd never make an OF but here I am!",
+    # ordinary reviews (toy/lingerie/movie) must not be dropped
+    "Here is my honest toy review!",
 ])
 def test_block_ads_keeps_ordinary_posts(monkeypatch, text):
     assert _kept_by_block_ads(monkeypatch, [text]) == [text]
