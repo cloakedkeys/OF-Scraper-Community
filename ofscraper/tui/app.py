@@ -151,6 +151,7 @@ class HelpModal(ModalScreen[None]):
 
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("escape", "close", "Close", show=False),
+        Binding("q", "close", "Close", show=False),
         Binding("?", "close", "Close", show=False),
     ]
 
@@ -165,13 +166,12 @@ class HelpModal(ModalScreen[None]):
                 "  r       Refresh creators list\n"
                 "  Arrows  Move between buttons and fields (Tab works too)\n"
                 "  ?       Show / hide this help dialog\n"
-                "  q       Quit OF-Scraper\n\n"
+                "  q / Esc Go back / quit\n\n"
                 "Screens:\n"
                 "  /       Focus search box (Run Builder & Settings)\n"
                 "  Space   Toggle creator selection (Run Builder)\n"
                 "  Ctrl+R  Start run (Run Builder)\n"
-                "  Ctrl+S  Save settings (Settings Editor)\n"
-                "  Esc     Go back / close modal",
+                "  Ctrl+S  Save settings (Settings Editor)",
                 classes="ofsc_modal_message",
             )
             with Horizontal(classes="ofsc_modal_actions"):
@@ -654,6 +654,9 @@ class OFScraperApp(LogCrashesMixin, ArrowKeysApp, App[ShellAction | None]):
 
     CSS = HOME_SHELL_CSS
     TITLE = "OF-Scraper"
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("?", "toggle_help", "Help", show=False),
+    ]
 
     def __init__(self, **home_kwargs: Any) -> None:
         super().__init__()
@@ -661,6 +664,12 @@ class OFScraperApp(LogCrashesMixin, ArrowKeysApp, App[ShellAction | None]):
 
     def on_mount(self) -> None:
         self.push_screen(HomeScreen(**self._home_kwargs), self.exit)
+
+    def action_toggle_help(self) -> None:
+        if isinstance(self.screen, HelpModal):
+            self.screen.dismiss(None)
+        else:
+            self.push_screen(HelpModal())
 
 
 def launch_home_shell(**kwargs: Any) -> ShellAction | None:
