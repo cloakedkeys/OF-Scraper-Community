@@ -2687,12 +2687,13 @@ def test_watching_only_posts_scans_with_a_proxy_ffmpeg_cant_use(monkeypatch, fan
         await asyncio.wait_for(live.run(watch=True, stop=stop), timeout=5)
 
     asyncio.run(watch())
-    # began at 12:30, 13:01 (failed), 13:32, and 14:03 with another creator
+    # Watch starts with a 5-minute clock-skew margin (11:55); scans began at
+    # 12:30, 13:01 (failed), 13:32, and 14:03 with another creator
     assert scans == [
-        (("creator_a",), "12:00"),
+        (("creator_a",), "11:55"),
         (("creator_a",), "12:20"),
         (("creator_a",), "12:20"),
-        (("creator_a", "creator_b"), "12:00"),
+        (("creator_a", "creator_b"), "11:55"),
     ]
 
 

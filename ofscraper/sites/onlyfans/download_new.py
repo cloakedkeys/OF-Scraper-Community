@@ -454,6 +454,10 @@ class Arrivals:
 NOT_FOUND = "{} wasn't found on OnlyFans, so nothing of theirs is downloaded as it arrives"
 
 
+# minutes before Watch starts to use for initial ``--after``, absorbing small local/server clock skew
+START_CLOCK_SKEW = 5
+
+
 def start_time(minutes_ago: int = 0) -> str:
     """Now, or a little earlier, as ``--after`` takes it (UTC)."""
     return _now().shift(minutes=-minutes_ago).format("YYYY-MM-DD HH:mm:ss")
