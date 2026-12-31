@@ -5,6 +5,7 @@ extra-target polling, synchronous event dispatch, and the ``live_tui`` CLI.
 import asyncio
 import functools
 import logging
+import queue
 import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -217,13 +218,14 @@ def test_a_refused_request_checks_a_login_that_wasnt(headless, refusing_site, mo
 
 
 def test_watching_goes_on_when_the_login_still_works_or_cant_be_checked(tui_env, monkeypatch):
-    monkeypatch.setattr(recent, "worked_recently", lambda: True)
-    answers = [checkers.AuthCheckUnavailable("timed out"), None]
-    asked = []
+    worked = [True]
+    monkeypatch.setattr(recent, "worked_recently", lambda: worked[0])
+    asked = threading.Semaphore(0)
+    answers = queue.Queue()
 
     def login_check():
-        answer = answers.pop(0)
-        asked.append(answer)
+        asked.release()
+        answer = answers.get(timeout=5)
         if answer:
             raise answer
 
@@ -231,20 +233,59 @@ def test_watching_goes_on_when_the_login_still_works_or_cant_be_checked(tui_env,
         app = LiveStreamApp(watch=True, runner=_idle_runner, login_check=login_check)
         async with app.run_test() as pilot:
             watching = app._live_thread
-            await asyncio.to_thread(events.emit_sync, "login_refused")
-            while not app._check_when_refused:
-                await pilot.pause()
-            await asyncio.to_thread(events.emit_sync, "login_refused")
-            while len(asked) < 2:
-                await pilot.pause()
-            # checked and fine: later refusals are left to the watcher
-            await asyncio.to_thread(events.emit_sync, "login_refused")
-            await pilot.pause()
-            assert len(asked) == 2
+
+            async def refused(times=1):
+                await asyncio.gather(*(asyncio.to_thread(events.emit_sync, "login_refused") for _ in range(times)))
+
+            async def answered(answer):
+                answers.put(answer)
+                while app._checking_login:
+                    await pilot.pause()
+
+            # several requests refused at once: one check
+            await refused(times=4)
+            assert asked.acquire(timeout=5)
+            await refused()
+            assert not asked.acquire(blocking=False)
+            await answered(checkers.AuthCheckUnavailable("timed out"))
+
+            # it couldn't be checked, so the next one asks again
+            await refused()
+            assert asked.acquire(timeout=5)
+            await answered(None)
+
+            # the login works: not again while that is recent
+            await refused()
+            assert not app._checking_login
+            assert not asked.acquire(blocking=False)
+
+            # hours later it may have ended
+            worked[0] = False
+            await refused()
+            assert asked.acquire(timeout=5)
             assert app.login_error is None
             assert app._live_thread is watching
             assert not watching.finished.is_set()
+            await answered(SystemExit(4))
+            assert isinstance(app.login_error, SystemExit)
             watching.stop(timeout=5)
+
+    asyncio.run(asyncio.wait_for(run(), 20))
+
+
+def test_a_login_checked_at_the_start_is_checked_again_when_refused_later(tui_env, monkeypatch):
+    monkeypatch.setattr(recent, "worked_recently", lambda: False)
+    asked = threading.Semaphore(0)
+
+    async def run():
+        app = LiveStreamApp(watch=True, runner=_idle_runner, login_check=asked.release)
+        async with app.run_test() as pilot:
+            while app._live_thread is None:
+                await pilot.pause()
+            assert asked.acquire(timeout=5)
+            await asyncio.to_thread(events.emit_sync, "login_refused")
+            assert await asyncio.to_thread(asked.acquire, timeout=5)
+            app._live_thread.stop(timeout=5)
 
     asyncio.run(asyncio.wait_for(run(), 20))
 

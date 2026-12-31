@@ -26,6 +26,9 @@ def _current():
         auth = fansly_auth.read_auth() if sites.is_fansly() else auth_dict.get_auth_dict()
     except (OSError, ValueError):
         return None
+    # Fansly's reads as blank values when there's no file
+    if not auth or (sites.is_fansly() and not auth.get("authorization_token")):
+        return None
     digest = hashlib.sha256(json.dumps(auth, sort_keys=True).encode()).hexdigest()
     return sites.current_site(), profile_data.get_active_profile(), digest
 

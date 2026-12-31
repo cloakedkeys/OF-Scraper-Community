@@ -176,15 +176,17 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
     def __init__(self, watch: bool, runner=None, login_check=None) -> None:
         """``login_check`` runs once the screen is up, and watching starts
         when it returns. If it raises, the app closes with ``login_error`` set.
-        With a login that has just worked, watching starts straight away, and
-        the check runs only if the site refuses a request."""
+        With a login that has just worked, watching starts straight away. The
+        check also runs when the site refuses a request, unless one passed recently."""
         super().__init__()
         import ofscraper.sites as sites
 
         self.watch = watch
         self.runner = runner
         self._login_check = login_check
-        self._check_when_refused = False
+        # both are only used on the UI thread
+        self._checking_login = False
+        self._login_check_passed = False
         self.login_error: BaseException | None = None
         self._live_thread = None
         self._watcher = None
@@ -283,11 +285,9 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         of_events.subscribe("live_stream", self._ev_stream)
         of_events.subscribe("live_chat", self._ev_chat)
 
-        if self._login_check is None:
-            self._start_watching()
-        elif recent.worked_recently():
-            self._check_when_refused = True
+        if self._login_check is not None:
             of_events.subscribe("login_refused", self._ev_login_refused)
+        if self._login_check is None or recent.worked_recently():
             self._start_watching()
         else:
             self._poll_state = "login"
@@ -308,13 +308,21 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         self._refresh_telemetry()
 
     def _ev_login_refused(self, **_) -> None:
-        # called on the thread that made the request
-        if self._check_when_refused and not self._stopping:
-            self._check_when_refused = False
-            log.info("The site refused a request, so the login is being checked...")
-            self._start_login_check()
+        # called on the thread that made the request, several at a time
+        self._ui_dispatch(self._handle_login_refused)
+
+    def _handle_login_refused(self) -> None:
+        import ofscraper.utils.auth.recent as recent
+
+        if self._stopping or self._checking_login:
+            return
+        if self._login_check_passed and recent.worked_recently():
+            return  # checked since, so the login wasn't why
+        log.info("The site refused a request, so the login is being checked...")
+        self._start_login_check()
 
     def _start_login_check(self) -> None:
+        self._checking_login = True
         threading.Thread(target=self._run_login_check, daemon=True, name="live-tui-login").start()
 
     def _run_login_check(self) -> None:
@@ -329,18 +337,23 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
                 self._ui_dispatch(self._login_failed, e)
         else:
             if not self._stopping:
-                self._ui_dispatch(self._start_watching)
+                self._ui_dispatch(self._login_passed)
+
+    def _login_passed(self) -> None:
+        self._checking_login = False
+        self._login_check_passed = True
+        self._start_watching()
 
     def _login_failed(self, error: BaseException) -> None:
         import ofscraper.utils.interactive as interactive
 
+        self._checking_login = False
         if self._stopping:
             return
         if self._live_thread is not None and not isinstance(error, (SystemExit, interactive.NoConsoleError)):
             # nothing says the login is bad, so what's being recorded goes on
             log.warning(f"Couldn't check the login: {error}")
             log.debug("The failed login check:", exc_info=error)
-            self._check_when_refused = True
             return
         self._stopping = True
         self.login_error = error

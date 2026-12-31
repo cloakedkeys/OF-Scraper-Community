@@ -7,6 +7,7 @@ import pytest
 import ofscraper.main.open.load  # noqa: F401  (import order, see conftest)
 import ofscraper.data.api.init as init
 import ofscraper.sites as sites
+import ofscraper.sites.fansly.auth as fansly_auth
 import ofscraper.utils.auth.recent as recent
 import ofscraper.utils.checkers as checkers
 import ofscraper.utils.events as events
@@ -59,6 +60,23 @@ def test_a_changed_or_missing_login_is_checked(login):
     login["file"].unlink()
     assert not recent.worked_recently()
     recent.worked()  # nothing to remember it by
+    assert not recent.worked_recently()
+
+
+def test_a_missing_or_empty_fansly_login_is_checked(login, monkeypatch):
+    monkeypatch.setattr(sites, "is_fansly", lambda: True)
+    auth = fansly_auth.empty()
+    monkeypatch.setattr(fansly_auth, "read_auth", lambda: auth)
+    recent.worked()
+    assert not recent.worked_recently()
+    auth["authorization_token"] = "token"
+    recent.worked()
+    assert recent.worked_recently()
+
+
+def test_an_onlyfans_file_with_no_login_in_it_is_checked(login):
+    login["file"].write_text(json.dumps({"auth": None}), encoding="utf-8")
+    recent.worked()
     assert not recent.worked_recently()
 
 
