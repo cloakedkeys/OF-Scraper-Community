@@ -974,10 +974,8 @@ async def run(watch: bool = False, stop: asyncio.Event = None):
         return
 
     if watch:
-        log.info(
-            f"Watching for Fansly livestreams (polling every {opts['interval']}s, "
-            f"up to {opts['max_concurrent']} concurrent)..."
-        )
+        slots = "1 slot" if opts["max_concurrent"] == 1 else f"{opts['max_concurrent']} slots"
+        log.info(f"Watching Fansly livestreams ({opts['interval']}s, {slots})")
     else:
         log.info("Checking for active Fansly livestreams...")
 
