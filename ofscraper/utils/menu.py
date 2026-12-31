@@ -146,31 +146,43 @@ def switch_site_helper():
     log.info(f"Switched active site to {target_label}")
 
 
-def run_livestreams():
-    """The livestream dashboard, as ``ofscraper live_tui`` opens it, until it's closed."""
+def _watch_until_closed():
+    """The livestream dashboard with the current args.
+
+    From the main page it opens at once and checks the login itself. The
+    classic menu checks first, on the console, where it can ask for a new one.
+    """
     import ofscraper.sites.fansly.live as live
 
-    checkers.check_auth(include_main_menu=True)
+    def login():
+        checkers.check_auth(include_main_menu=True)
+
+    if tui.can_run_tui():
+        live.run_blocking(watch=True, menu=True, login_check=login)
+    else:
+        login()
+        live.run_blocking(watch=True, menu=True)
+
+
+def run_livestreams():
+    """The livestream dashboard, as ``ofscraper live_tui`` opens it, until it's closed."""
     saved = settings.get_args(copy=True)
     args = settings.get_args()
     args.live_tui, args.live_watch, args.live, args.actions = True, True, False, []
     settings.update_args(args)
     try:
-        live.run_blocking(watch=True, menu=True)
+        _watch_until_closed()
     finally:
         settings.update_args(saved)
 
 
 def run_watch(watch_config):
     """Run a configured Watch session from the Watch TUI screen until closed."""
-    import ofscraper.sites.fansly.live as live
-
-    checkers.check_auth(include_main_menu=True)
     saved = settings.get_args(copy=True)
     args = tui.apply_watch_config_to_args(saved, watch_config)
     settings.update_args(args)
     try:
-        live.run_blocking(watch=True, menu=True)
+        _watch_until_closed()
     finally:
         settings.update_args(saved)
 
@@ -339,6 +351,7 @@ def run_home_shell_loop(scraping_manager) -> bool:
 
     banner = ""
     banner_error = False
+    login_needed = False
     while True:
         try:
             start_ws = "scrape" if config_data.get_start_in_scrape() else None
@@ -348,10 +361,11 @@ def run_home_shell_loop(scraping_manager) -> bool:
                 cached_creators_saver=_save_cached_creator_rows,
                 initial_banner=banner,
                 initial_banner_error=banner_error,
-                start_workspace=start_ws,
+                start_workspace="auth" if login_needed else start_ws,
             )
             banner = ""
             banner_error = False
+            login_needed = False
             if action is None or action.kind == "quit":
                 return True
             if action.kind == "run" and action.run_result is not None:
@@ -372,6 +386,14 @@ def run_home_shell_loop(scraping_manager) -> bool:
         except checkers.AuthCheckLeft:
             banner = "Returned from auth check."
             banner_error = False
+        except checkers.LoginNeeded as E:
+            banner = str(E)
+            banner_error = True
+            login_needed = True
+        except checkers.AuthCheckUnavailable as E:
+            # init.auth_status has logged why
+            banner = str(E)
+            banner_error = True
         except (OSError, ValueError, RuntimeError) as E:
             msg = f"Workspace action failed: {type(E).__name__}: {E}"
             log.error(escape_text(msg))

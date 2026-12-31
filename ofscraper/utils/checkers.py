@@ -22,6 +22,13 @@ class AuthCheckLeft(Exception):
     """The user chose "Go to Main Menu" in the auth prompt."""
 
 
+class LoginNeeded(Exception):
+    """A screen's login check failed and it closed: the login has to be done again.
+
+    The message is for the main page, which opens the login page with it.
+    """
+
+
 class LoginRejected(Exception):
     """The site rejected the login partway through a run; the pass stops."""
 

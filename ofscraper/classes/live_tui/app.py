@@ -162,12 +162,16 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         Binding("ctrl+x", "abort_tui", "Stop & Quit", priority=True),
     ]
 
-    def __init__(self, watch: bool, runner=None) -> None:
+    def __init__(self, watch: bool, runner=None, login_check=None) -> None:
+        """``login_check`` runs once the screen is up, and watching starts
+        when it returns. If it raises, the app closes with ``login_error`` set."""
         super().__init__()
         import ofscraper.sites as sites
 
         self.watch = watch
         self.runner = runner
+        self._login_check = login_check
+        self.login_error: BaseException | None = None
         self._live_thread = None
         self._watcher = None
         self._watcher_loop = None
@@ -253,11 +257,45 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         of_events.subscribe("live_stream", self._ev_stream)
         of_events.subscribe("live_chat", self._ev_chat)
 
-        self._live_thread = shared_live.LiveThread(self.watch, self.runner)
-        self._live_thread.start()
+        if self._login_check is None:
+            self._start_watching()
+        else:
+            self._poll_state = "login"
+            threading.Thread(target=self._run_login_check, daemon=True, name="live-tui-login").start()
         self._tick_timer = self.set_interval(1.0, self._on_tick)
         self._refresh_telemetry()
         self.set_focus(self.query_one("#streams_table"))
+
+    def _start_watching(self) -> None:
+        from ofscraper.sites.fansly import live as shared_live
+
+        if self._stopping:  # left while the login was checked
+            return
+        self._poll_state = "starting"
+        self._live_thread = shared_live.LiveThread(self.watch, self.runner)
+        self._live_thread.start()
+        self._refresh_telemetry()
+
+    def _run_login_check(self) -> None:
+        import ofscraper.utils.interactive as interactive
+
+        try:
+            # a rejected login would ask for a new one on the console
+            with interactive.tui_owns_terminal():
+                self._login_check()
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - run_live_tui raises it once the screen has closed
+            if not self._stopping:
+                self._ui_dispatch(self._login_failed, e)
+        else:
+            if not self._stopping:
+                self._ui_dispatch(self._start_watching)
+
+    def _login_failed(self, error: BaseException) -> None:
+        if self._stopping:
+            return
+        self._stopping = True
+        self.login_error = error
+        self.exit(False)
 
     def on_unmount(self) -> None:
         timer = getattr(self, "_tick_timer", None)
@@ -1052,6 +1090,7 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
 
     def action_quit_tui(self) -> None:
         if self._live_thread is None or self._live_thread.finished.is_set():
+            self._stopping = True
             self.exit(self._user_aborted)
             return
         if self._stopping:
@@ -1076,13 +1115,20 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         threading.Thread(target=_stopper, daemon=True, name="live-tui-stop").start()
 
 
-def run_live_tui(watch: bool, runner=None, menu: bool = False) -> bool:
-    """Launch the interactive Live Stream TUI around LiveThread."""
+def run_live_tui(watch: bool, runner=None, menu: bool = False, login_check=None) -> bool:
+    """Launch the interactive Live Stream TUI around LiveThread.
+
+    ``login_check`` runs inside the screen, before it starts watching. A login
+    it rejects closes the screen and raises LoginNeeded.
+    """
+    import ofscraper.utils.checkers as checkers
     import ofscraper.utils.console as console_
+    import ofscraper.utils.interactive as interactive
+    import ofscraper.utils.settings as settings
 
     shared_console = console_.get_shared_console()
     was_quiet = shared_console.quiet
-    app = LiveStreamApp(watch=watch, runner=runner)
+    app = LiveStreamApp(watch=watch, runner=runner, login_check=login_check)
     aborted = False
     try:
         aborted = bool(app.run())
@@ -1090,6 +1136,14 @@ def run_live_tui(watch: bool, runner=None, menu: bool = False) -> bool:
         if app._live_thread and app._live_thread.is_alive():
             app._live_thread.stop(timeout=15)
         shared_console.quiet = was_quiet
+
+    error = app.login_error
+    if error is not None:
+        # with --auth-fail a rejected login still ends the program
+        auth_fail = settings.get_settings().auth_fail  # pyright: ignore[reportAttributeAccessIssue] - it's the settings object, not a dict
+        if isinstance(error, (SystemExit, interactive.NoConsoleError)) and not auth_fail:
+            raise checkers.LoginNeeded(f"{app._site_label} didn't accept the saved login. Log in again.") from error
+        raise error
 
     if aborted and not watch:
         if menu:

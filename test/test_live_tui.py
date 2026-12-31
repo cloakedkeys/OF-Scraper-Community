@@ -3,7 +3,9 @@ extra-target polling, synchronous event dispatch, and the ``live_tui`` CLI.
 """
 
 import asyncio
+import functools
 import logging
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -15,6 +17,7 @@ from textual.widgets import Input, RichLog, SelectionList, Static
 import ofscraper.__main__  # noqa: F401  (import order: avoids a circular import)
 import ofscraper.classes.placeholder as placeholder
 import ofscraper.classes.table.utils.open_folder as open_folder
+import ofscraper.data.api.init as init
 import ofscraper.data.api.subscriptions.individual as individual
 import ofscraper.data.api.subscriptions.subscriptions as subscriptions
 import ofscraper.data.models.utils.retriver as retriver
@@ -22,6 +25,7 @@ import ofscraper.managers.manager as manager
 import ofscraper.sites as sites
 import ofscraper.utils.args.parse.commands.live_tui as live_tui_cmd
 import ofscraper.utils.args.parse.commands.main as main_cmd
+import ofscraper.utils.checkers as checkers
 import ofscraper.utils.console as console_mod
 import ofscraper.utils.events as events
 import ofscraper.utils.logs.logger as logger_mod
@@ -69,6 +73,79 @@ def tui_env(monkeypatch):
     monkeypatch.setattr(sites, "is_fansly", lambda: True)
     yield
     shared_console.quiet = was_quiet
+
+
+# ------------------------------------------------------------------ the login check inside the screen
+
+
+def test_the_screen_is_up_while_the_login_is_checked(tui_env):
+    checking, answer = threading.Event(), threading.Event()
+
+    def login_check():
+        checking.set()
+        assert answer.wait(10)
+
+    async def run():
+        app = LiveStreamApp(watch=True, runner=_idle_runner, login_check=login_check)
+        async with app.run_test() as pilot:
+            assert await asyncio.to_thread(checking.wait, 10)
+            assert "Checking your login" in str(app.query_one("#telemetry_mid", Static).render()) + str(
+                app.query_one("#telemetry_left", Static).render()
+            ) + str(app.query_one("#telemetry_right", Static).render())
+            assert app._live_thread is None
+            answer.set()
+            while app._live_thread is None:
+                await pilot.pause()
+            app._live_thread.stop(timeout=5)
+
+    asyncio.run(asyncio.wait_for(run(), 20))
+
+
+def test_leaving_during_the_login_check_never_starts_watching(tui_env):
+    checking, answer = threading.Event(), threading.Event()
+
+    def login_check():
+        checking.set()
+        assert answer.wait(10)
+
+    async def run():
+        app = LiveStreamApp(watch=True, runner=_idle_runner, login_check=login_check)
+        async with app.run_test() as pilot:
+            assert await asyncio.to_thread(checking.wait, 10)
+            await pilot.press("q")
+            app._start_watching()  # the check's answer, already on its way
+            assert app._live_thread is None
+        answer.set()
+        assert app.login_error is None
+
+    asyncio.run(asyncio.wait_for(run(), 20))
+
+
+@pytest.fixture
+def headless(tui_env, monkeypatch):
+    monkeypatch.setattr(LiveStreamApp, "run", functools.partialmethod(LiveStreamApp.run, headless=True))
+
+
+def test_a_rejected_login_closes_the_screen_without_a_prompt(headless, monkeypatch):
+    from ofscraper.classes.live_tui import run_live_tui
+
+    # OnlyFans, with a saved login the site refuses; everything after that is real
+    monkeypatch.setattr(sites, "is_fansly", lambda: False)
+    monkeypatch.setattr(checkers, "_need_login", lambda: None)
+    monkeypatch.setattr(init, "auth_status", lambda: ("DOWN", None))
+    monkeypatch.setattr(checkers.auth_file, "read_auth", lambda: {})
+    with pytest.raises(checkers.LoginNeeded, match="OnlyFans didn't accept the saved login"):
+        run_live_tui(watch=True, runner=_idle_runner, menu=True, login_check=checkers.check_auth)
+
+
+def test_a_login_that_cant_be_checked_says_why(headless, monkeypatch):
+    from ofscraper.classes.live_tui import run_live_tui
+
+    monkeypatch.setattr(sites, "is_fansly", lambda: False)
+    monkeypatch.setattr(checkers, "_need_login", lambda: None)
+    monkeypatch.setattr(init, "auth_status", lambda: ("UNAVAILABLE", "timed out"))
+    with pytest.raises(checkers.AuthCheckUnavailable, match="timed out"):
+        run_live_tui(watch=True, runner=_idle_runner, menu=True, login_check=checkers.check_auth)
 
 
 # ------------------------------------------------------------------ LiveStreamApp UI & telemetry
