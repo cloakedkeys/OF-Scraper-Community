@@ -225,6 +225,8 @@ def format_telemetry(
         poll_badge = "[bold bright_yellow]Stopping...[/bold bright_yellow]"
     elif poll_state == "finished":
         poll_badge = "[bold bright_green]Finished (q to close)[/bold bright_green]"
+    elif poll_state == "login":
+        poll_badge = "[bold bright_cyan]Checking your login...[/bold bright_cyan]"
     elif content_only and poll_state == "idle":
         poll_badge = f"[bold bright_green]Watching for new {content_only}[/bold bright_green]"
     elif poll_state == "polling":
