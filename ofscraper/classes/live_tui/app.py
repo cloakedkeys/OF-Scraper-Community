@@ -164,13 +164,16 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
 
     def __init__(self, watch: bool, runner=None, login_check=None) -> None:
         """``login_check`` runs once the screen is up, and watching starts
-        when it returns. If it raises, the app closes with ``login_error`` set."""
+        when it returns. If it raises, the app closes with ``login_error`` set.
+        With a login that has just worked, watching starts straight away, and
+        the check runs only if the site refuses a request."""
         super().__init__()
         import ofscraper.sites as sites
 
         self.watch = watch
         self.runner = runner
         self._login_check = login_check
+        self._check_when_refused = False
         self.login_error: BaseException | None = None
         self._live_thread = None
         self._watcher = None
@@ -231,6 +234,7 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         yield from compose_live_tui()
 
     def on_ready(self) -> None:
+        import ofscraper.utils.auth.recent as recent
         import ofscraper.utils.console as console_
         import ofscraper.utils.logs.logger as logger
         from ofscraper.sites.fansly import live as shared_live
@@ -259,9 +263,13 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
 
         if self._login_check is None:
             self._start_watching()
+        elif recent.worked_recently():
+            self._check_when_refused = True
+            of_events.subscribe("login_refused", self._ev_login_refused)
+            self._start_watching()
         else:
             self._poll_state = "login"
-            threading.Thread(target=self._run_login_check, daemon=True, name="live-tui-login").start()
+            self._start_login_check()
         self._tick_timer = self.set_interval(1.0, self._on_tick)
         self._refresh_telemetry()
         self.set_focus(self.query_one("#streams_table"))
@@ -269,12 +277,23 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
     def _start_watching(self) -> None:
         from ofscraper.sites.fansly import live as shared_live
 
-        if self._stopping:  # left while the login was checked
+        # left while the login was checked, or checked because of a refused request
+        if self._stopping or self._live_thread is not None:
             return
         self._poll_state = "starting"
         self._live_thread = shared_live.LiveThread(self.watch, self.runner)
         self._live_thread.start()
         self._refresh_telemetry()
+
+    def _ev_login_refused(self, **_) -> None:
+        # called on the thread that made the request
+        if self._check_when_refused and not self._stopping:
+            self._check_when_refused = False
+            log.info("The site refused a request, so the login is being checked...")
+            self._start_login_check()
+
+    def _start_login_check(self) -> None:
+        threading.Thread(target=self._run_login_check, daemon=True, name="live-tui-login").start()
 
     def _run_login_check(self) -> None:
         import ofscraper.utils.interactive as interactive
@@ -291,7 +310,15 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
                 self._ui_dispatch(self._start_watching)
 
     def _login_failed(self, error: BaseException) -> None:
+        import ofscraper.utils.interactive as interactive
+
         if self._stopping:
+            return
+        if self._live_thread is not None and not isinstance(error, (SystemExit, interactive.NoConsoleError)):
+            # nothing says the login is bad, so what's being recorded goes on
+            log.warning(f"Couldn't check the login: {error}")
+            log.debug("The failed login check:", exc_info=error)
+            self._check_when_refused = True
             return
         self._stopping = True
         self.login_error = error
@@ -305,6 +332,7 @@ class LiveStreamApp(LogCrashesMixin, ArrowKeysApp, App):
         of_events.unsubscribe("live_poll", self._ev_poll)
         of_events.unsubscribe("live_stream", self._ev_stream)
         of_events.unsubscribe("live_chat", self._ev_chat)
+        of_events.unsubscribe("login_refused", self._ev_login_refused)
 
     # ------------------------------------------------------------------ thread bridge
 

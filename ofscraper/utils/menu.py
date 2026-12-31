@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import traceback
 
@@ -7,9 +8,11 @@ import ofscraper.sites as sites
 import ofscraper.tui as tui
 import ofscraper.utils.actions as actions
 import ofscraper.utils.auth.file as auth_file
+import ofscraper.utils.auth.recent as recent
 import ofscraper.utils.checkers as checkers
 import ofscraper.utils.config.menu as config_menu
 import ofscraper.utils.dry_run as dry_run
+import ofscraper.utils.events as events
 import ofscraper.utils.interactive as interactive
 import ofscraper.utils.merge as merge
 import ofscraper.utils.of_env.of_env as of_env
@@ -149,8 +152,9 @@ def switch_site_helper():
 def _watch_until_closed():
     """The livestream dashboard with the current args.
 
-    From the main page it opens at once and checks the login itself. The
-    classic menu checks first, on the console, where it can ask for a new one.
+    From the main page it opens at once and checks the login itself, unless
+    the login has just worked. The classic menu always checks first, on the
+    console, where it can ask for a new one.
     """
     import ofscraper.sites.fansly.live as live
 
@@ -312,6 +316,8 @@ def _load_creator_rows_noninteractive():
         # afterwards, and quiet is put back as it was set
         with progress_utils.quiet_while_tui_runs():
             model_manager.sync_models()
+        if model_manager.all_subs:
+            recent.worked()
     return [tui.creator_row_from_model(m) for m in model_manager.all_subs]
 
 
@@ -344,6 +350,19 @@ async def _fetch_every_creator():
     return await retriver.get_models(all_main_models=True)
 
 
+@contextlib.contextmanager
+def _finished_creators_show_the_login_works():
+    def finished(status=None, **_):
+        if status == "done":
+            recent.worked()
+
+    events.subscribe("creator_finished", finished)
+    try:
+        yield
+    finally:
+        events.unsubscribe("creator_finished", finished)
+
+
 def run_home_shell_loop(scraping_manager) -> bool:
     """Run the unified Textual Home Shell until the user quits."""
     import ofscraper.utils.config.data as config_data
@@ -369,11 +388,12 @@ def run_home_shell_loop(scraping_manager) -> bool:
             if action is None or action.kind == "quit":
                 return True
             if action.kind == "run" and action.run_result is not None:
-                _execute_run_builder_result(
-                    scraping_manager,
-                    action.run_result,
-                    monitored=tui.can_run_tui(),
-                )
+                with _finished_creators_show_the_login_works():
+                    _execute_run_builder_result(
+                        scraping_manager,
+                        action.run_result,
+                        monitored=tui.can_run_tui(),
+                    )
                 banner = f"Finished {action.run_result.config.mode} run."
             elif action.kind == "check":
                 run_check_table()

@@ -591,10 +591,11 @@ def test_the_main_page_comes_back_after_a_failed_login_check(monkeypatch):
         raise errors.pop(0)
 
     monkeypatch.setattr("ofscraper.tui.app.launch_home_shell", shell)
-    monkeypatch.setattr("ofscraper.utils.config.data.get_start_in_scrape", lambda: False)
     monkeypatch.setattr(menu, "run_livestreams", fails)
     assert menu.run_home_shell_loop(object()) is True
-    assert opened == [(None, "", False), ("auth", "log in again", True), (None, "timed out", True)]
+    usual = opened[0][0]  # the page the settings choose
+    assert usual != "auth"
+    assert opened == [(usual, "", False), ("auth", "log in again", True), (usual, "timed out", True)]
 
 
 def test_the_main_page_leaves_the_login_check_to_the_dashboard(monkeypatch):

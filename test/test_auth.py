@@ -22,7 +22,7 @@ class AuthPrompted(Exception):
 @pytest.fixture
 def rule_host_replies(monkeypatch):
     """The dynamic-rule host answers with the given JSON."""
-    settings = SimpleNamespace(anon=False, dynamic_rules="xagler")
+    settings = SimpleNamespace(anon=False, dynamic_rules="xagler", profile="main_profile")
     monkeypatch.setattr(init.settings, "get_settings", lambda: settings)
     monkeypatch.setattr(init.log, "traceback_", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(checkers.auth_file, "read_auth", lambda: {})
