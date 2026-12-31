@@ -310,3 +310,47 @@ def test_the_arrow_keys_work_as_soon_as_the_watch_screen_opens(size):
             assert audios.right <= pane.right
 
     asyncio.run(_exercise())
+
+
+def test_hidden_fansly_interval_does_not_block_onlyfans_or_live_only():
+    # Pure validation only enforces fansly_interval_minutes when is_fansly and watches_content
+    assert validate_watch_config(WatchConfig(fansly_interval_minutes=0), is_fansly=False) == []
+    assert validate_watch_config(
+        WatchConfig(watch_posts=False, watch_messages=False, watch_live=True, fansly_interval_minutes=0),
+        is_fansly=True,
+    ) == []
+    assert any(
+        "at least 1 minute" in e
+        for e in validate_watch_config(WatchConfig(fansly_interval_minutes=0), is_fansly=True)
+    )
+
+    async def _exercise():
+        app = WatchApp(_sample_creators(), is_fansly=True)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            interval = screen.query_one("#watch_fansly_interval")
+            interval.value = "0"
+            await pilot.pause()
+            start_btn = screen.query_one("#watch_btn_start")
+            assert start_btn.disabled is True
+
+            # Switching to OnlyFans hides the interval input and re-enables Start
+            screen.update_context(screen._snapshot, is_fansly=False)
+            await pilot.pause()
+            assert start_btn.disabled is False
+            assert screen._current_config().fansly_interval_minutes == 30
+
+            # Switching back to Fansly flags it again
+            screen.update_context(screen._snapshot, is_fansly=True)
+            await pilot.pause()
+            assert start_btn.disabled is True
+
+            # Switching to livestream-only hides the interval input and re-enables Start
+            await pilot.click("#watch_area_posts")
+            await pilot.click("#watch_area_messages")
+            await pilot.pause()
+            assert start_btn.disabled is False
+            assert screen._current_config().fansly_interval_minutes == 30
+
+    asyncio.run(_exercise())
