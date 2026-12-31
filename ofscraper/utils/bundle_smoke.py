@@ -21,6 +21,8 @@ import asyncio
 import importlib
 import importlib.util
 import sys
+from collections.abc import Callable
+from typing import Any
 
 NATIVE_MODULES: tuple[str, ...] = (
     "cryptography.hazmat.primitives.ciphers.aead",
@@ -140,7 +142,7 @@ def _check_tui_screens(failures: list[str]) -> None:
         mod = importlib.import_module("ofscraper.classes.live_tui.app")
         return mod.LiveStreamApp(watch=True, runner=_idle_live_runner)
 
-    screens: list[tuple[str, object]] = [
+    screens: list[tuple[str, Callable[[], Any]]] = [
         ("HomeScreen", _build_home),
         ("RunBuilderScreen", _build_run_builder),
         ("SettingsEditorScreen", _build_settings),
