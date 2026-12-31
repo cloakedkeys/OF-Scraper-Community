@@ -214,13 +214,19 @@ def format_telemetry(
     total_bytes: int,
     total_speed: float,
     now_mono: float,
+    content_only: str = "",
 ) -> tuple[str, str, str]:
-    mode_str = f"Watch ({interval}s)" if watch else "One-Shot"
+    """``content_only``: what is watched for when livestreams aren't, e.g. "posts"."""
+    mode_str = "One-Shot"
+    if watch:
+        mode_str = "Watch" if content_only else f"Watch ({interval}s)"
 
     if stopping:
         poll_badge = "[bold bright_yellow]Stopping...[/bold bright_yellow]"
     elif poll_state == "finished":
         poll_badge = "[bold bright_green]Finished (q to close)[/bold bright_green]"
+    elif content_only and poll_state == "idle":
+        poll_badge = f"[bold bright_green]Watching for new {content_only}[/bold bright_green]"
     elif poll_state == "polling":
         poll_badge = "[bold bright_cyan]Polling...[/bold bright_cyan]"
     elif paused or poll_state == "paused":

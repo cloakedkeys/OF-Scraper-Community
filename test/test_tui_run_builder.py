@@ -643,6 +643,58 @@ def test_run_builder_save_and_load_presets_via_modals():
     asyncio.run(_exercise())
 
 
+@pytest.mark.parametrize("mode", ["scrape", "metadata"])
+def test_full_rescan_scans_from_the_first_post(mode, monkeypatch):
+    from ofscraper.data.api.common.after import get_after_pre_checks
+
+    async def _exercise():
+        app = RunBuilderApp(
+            _sample_creators(),
+            initial_config=RunConfig(mode=mode, usernames=("a_creator",), before="2024-06-30"),
+            snapshot=_sample_snapshot(),
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            box = screen.query_one("#rb_opt_full_rescan", Checkbox)
+            after = screen.query_one("#rb_input_after", Input)
+            before = screen.query_one("#rb_input_before", Input)
+            assert box.value is False
+
+            box.toggle()
+            await pilot.pause()
+            config = screen.current_config()
+            assert (config.after, config.before) == ("2000-01-01", "")
+            assert "--after" in str(screen.query_one("#rb_cmd_preview", Static).render())
+
+            # another date range isn't a full rescan, and is kept
+            before.value = "2024-06-30"
+            await pilot.pause()
+            assert box.value is False
+            assert (after.value, before.value) == ("2000-01-01", "2024-06-30")
+
+            box.toggle()
+            await pilot.pause()
+            box.toggle()
+            await pilot.pause()
+            assert (after.value, before.value) == ("", "")
+
+            # a loaded preset with that date shows it
+            screen.apply_config(config)
+            await pilot.pause()
+            assert box.value is True
+            screen.apply_config(RunConfig(after="2025-01-01"))
+            await pilot.pause()
+            assert box.value is False
+            assert after.value == "2025-01-01"
+        return config
+
+    args = apply_run_config_to_args(AutoDotDict({}), asyncio.run(_exercise()))
+    monkeypatch.setattr(settings, "get_settings", lambda: args)
+    assert get_after_pre_checks(101, "timeline") == args.after.float_timestamp
+    assert args.after.year == 2000
+
+
 def test_run_builder_compact_layout_and_restricted_select():
     async def _exercise():
         app = RunBuilderApp(
@@ -868,3 +920,59 @@ def test_run_config_from_preset_hydrates_force_all_aliases(preset_key):
     cfg = run_config_from_preset({"actions": ["download"], preset_key: True})
     assert cfg.force_all is True
     assert run_config_to_preset(cfg)["force_all"] is True
+
+
+def test_full_rescan_and_force_all_coexist_without_collision():
+    async def _exercise():
+        app = RunBuilderApp(
+            _sample_creators(),
+            initial_config=RunConfig(usernames=("a_creator",)),
+            snapshot=_sample_snapshot(),
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            full_rescan = screen.query_one("#rb_opt_full_rescan", Checkbox)
+            force_all = screen.query_one("#rb_opt_force_all", Checkbox)
+
+            full_rescan.scroll_visible(animate=False)
+            await pilot.pause()
+
+            # Both checkboxes render cleanly side by side without overlapping
+            assert full_rescan.region.area > 0
+            assert force_all.region.area > 0
+            assert full_rescan.region.right <= force_all.region.x
+
+            # Arrow navigation moves cleanly between them
+            full_rescan.focus()
+            await pilot.pause()
+            await pilot.press("right")
+            await pilot.pause()
+            assert app.focused is force_all
+            await pilot.press("left")
+            await pilot.pause()
+            assert app.focused is full_rescan
+
+            # Both can be enabled independently and coexist in config/CLI
+            full_rescan.toggle()
+            await pilot.pause()
+            assert full_rescan.value is True
+            assert force_all.value is False
+
+            force_all.toggle()
+            await pilot.pause()
+            assert full_rescan.value is True
+            assert force_all.value is True
+
+            cfg = screen.current_config()
+            preview = str(screen.query_one("#rb_cmd_preview", Static).render())
+            assert cfg.after == "2000-01-01"
+            assert cfg.force_all is True
+            assert "--after=2000-01-01" in preview
+            assert "--force-all" in preview
+        return cfg
+
+    cfg = asyncio.run(_exercise())
+    args = apply_run_config_to_args(AutoDotDict({}), cfg)
+    assert args.after.year == 2000
+    assert args.force_all is True
