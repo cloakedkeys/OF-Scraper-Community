@@ -1,6 +1,7 @@
 """--scrape-paid hands each creator's purchases to the download or the metadata
 update, one creator at a time, and a stop ends the run."""
 
+import asyncio
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, create_autospec
@@ -123,8 +124,12 @@ def test_a_stop_leaves_the_creator_unfinished_and_skips_the_rest(paid):
     paid.settings(command="OF-Scraper")
     paid.stop_during = "a_creator"
 
+    async def run():
+        await scrape_paid.scrape_paid_all()
+
+    # asyncio.run also closes the page generators the stop cut short
     with pytest.raises(stop.DownloadsStopped):
-        scrape_paid.scrape_paid_all()
+        asyncio.run(run())
 
     # what did download is still counted
     assert [step[:2] for step in paid.steps[len(START):]] == [
