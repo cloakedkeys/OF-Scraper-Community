@@ -200,7 +200,7 @@ async def scrape_for_list(c, offset=0, *, strict=False):
                     f"offset:{current_offset} -> lists names found {[x.get('name') for x in rows]}"
                 )
                 log.debug(
-                    f"offset:{current_offset} -> number of lists found {len(out_list)}"
+                    f"offset:{current_offset} -> number of lists found {len(rows)}"
                 )
                 log.debug(
                     f"offset:{current_offset} -> hasMore value in json {data.get('hasMore','undefined') }"
