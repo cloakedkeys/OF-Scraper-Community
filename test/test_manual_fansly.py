@@ -835,3 +835,72 @@ def test_messages_and_onlyfans_links_stop_before_the_auth_check(command, caplog)
     assert command.auth == []
     assert command.session.calls == []
     assert "for both OnlyFans and Fansly" in caplog.text
+
+
+# ------------------------------------------------------ from the Tools screen
+
+
+def _download_from_tools_screen(monkeypatch, command, url):
+    """Press Download URLs in the running Tools screen; its status line."""
+    from textual.widgets import Static, TextArea
+
+    from ofscraper.tui.state import AUTH_OK, StatusSnapshot
+    from ofscraper.tui.tools_screen import ToolsDiagnosticsApp
+
+    # the console reads these
+    command.args.output_level, command.args.no_rich = "NORMAL", False
+    monkeypatch.setattr(
+        manual.settings, "get_args",
+        lambda copy=False: Args(**vars(command.args)) if copy else command.args,
+    )
+    snapshot = StatusSnapshot(
+        site="OnlyFans", profile="main_profile", db_backend="SQLite", version="3.20.0",
+        dist_name="ofscraper-community", auth_status="Configured", auth_level=AUTH_OK,
+    )
+
+    async def press():
+        app = ToolsDiagnosticsApp(initial_tab="tab_manual", snapshot=snapshot, auto_run_doctor=False)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#td_manual_urls", TextArea).load_text(url)
+            await pilot.click("#td_btn_manual_download")
+            await pilot.pause()
+            assert app.is_running
+            return str(app.screen.query_one("#td_manual_status", Static).render())
+
+    return asyncio.run(press())
+
+
+def test_the_tools_screen_downloads_a_link(monkeypatch, command):
+    """The download runs its own event loop, which can't be Textual's running one."""
+    status = _download_from_tools_screen(monkeypatch, command, FANSLY_LINK)
+    assert status == "Completed manual download for 1 URL."
+    assert [d[:2] for d in command.downloads] == [(CREATOR, CREATOR_ID)]
+    assert command.final == 1
+
+
+def test_ctrl_c_stops_a_tools_screen_download_and_keeps_the_screen(monkeypatch, command):
+    import signal
+
+    from ofscraper.commands.scraper.actions.download import stop
+    from ofscraper.utils.context.run_async import run
+
+    stopped = []
+
+    @run
+    async def download_process(username, model_id, media, posts):
+        try:
+            with stop.transfer(media[0]):
+                stop.started(media[0])
+                signal.raise_signal(signal.SIGINT)
+                await asyncio.wait_for(asyncio.Event().wait(), timeout=10)
+        except asyncio.CancelledError:
+            stopped.append(username)
+
+    monkeypatch.setattr(manual.download, "download_process", download_process)
+    before = signal.getsignal(signal.SIGINT)
+    status = _download_from_tools_screen(monkeypatch, command, FANSLY_LINK)
+    assert stopped == [CREATOR]
+    assert status == "Manual download stopped."
+    assert not stop.requested.is_set()
+    assert signal.getsignal(signal.SIGINT) is before

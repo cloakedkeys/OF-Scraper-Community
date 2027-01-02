@@ -491,3 +491,42 @@ def test_tools_screen_merge_and_manual_errors_resume_suspend_and_escape_markup(m
     asyncio.run(_exercise())
     assert exit_exc_types == [None, None]
     assert resumes == 2
+
+
+def test_tools_screen_merge_runs_the_real_merge(monkeypatch, tmp_path):
+    """The merge and its prompts start event loops, which can't be done on Textual's."""
+    import ofscraper.utils.merge as merge_utils
+
+    old = tmp_path / "old"
+    old.mkdir()
+    finished = []
+
+    def _backup_prompt() -> bool:
+        # what every InquirerPy prompt does
+        asyncio.run(asyncio.sleep(0))
+        return True
+
+    monkeypatch.setattr(merge_utils.prompts, "backup_prompt_db", _backup_prompt)
+    monkeypatch.setattr(merge_utils.prompts, "folder_prompt_db", lambda: str(old))
+    monkeypatch.setattr(merge_utils.prompts, "new_db_prompt", lambda: str(tmp_path / "new"))
+    monkeypatch.setattr(merge_utils.prompts, "confirm_prompt_db", lambda *_a: True)
+    monkeypatch.setattr(
+        merge_utils.prompts, "confirm_db_continue", lambda *result: finished.append(result)
+    )
+
+    async def _exercise():
+        app = ToolsDiagnosticsApp(
+            initial_tab="tab_maintenance", snapshot=_sample_snapshot(), auto_run_doctor=False
+        )
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause()
+            app.screen.query_one("#td_tool_select", Select).value = "merge"
+            await pilot.pause()
+            await pilot.click("#td_btn_maint_apply")
+            await pilot.pause()
+            await pilot.click("#modal_confirm")
+            await pilot.pause()
+            return str(app.screen.query_one("#td_maint_status", Static).render())
+
+    assert asyncio.run(_exercise()) == "Merge Databases completed."
+    assert len(finished) == 1
