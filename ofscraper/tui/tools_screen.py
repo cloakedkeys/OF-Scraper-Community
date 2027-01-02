@@ -175,15 +175,23 @@ def _default_manual_download(urls: Sequence[str], mediatypes: Sequence[str]) -> 
     args.url = list(urls)
     args.mediatypes = list(mediatypes)
     settings.update_args(args)
+    quitting = False
     try:
         # the TUI is suspended: output shows, and the live display the
         # download starts is stopped before the TUI comes back
         with progress_utils.quiet_while_tui_runs(quiet=False), stop.interrupt_handler():
             run_outside_event_loop(lambda: manual_cmd.manual_download(list(urls)))
         return stop.requested.is_set()
+    except KeyboardInterrupt:
+        # quits without waiting for the download's thread: it has to keep
+        # seeing the stop, and the options it was started with
+        quitting = True
+        stop.request()
+        raise
     finally:
-        stop.clear()
-        settings.update_args(saved)
+        if not quitting:
+            stop.clear()
+            settings.update_args(saved)
 
 
 class MaintenanceDone(Message):
@@ -194,12 +202,17 @@ class MaintenanceDone(Message):
         self.result = result
 
 
-def _default_merge_runner() -> None:
+def _default_merge_runner() -> bool:
+    """Run the interactive merge; True when Esc left it."""
     import ofscraper.utils.live.screens as progress_utils
     import ofscraper.utils.merge as merge_mod
+    from ofscraper.prompts.cancel import cancel_scope
 
-    with progress_utils.quiet_while_tui_runs(quiet=False):
+    left = True
+    with progress_utils.quiet_while_tui_runs(quiet=False), cancel_scope():
         run_outside_event_loop(merge_mod.merge_runner)
+        left = False
+    return left
 
 
 class ToolsDiagnosticsScreen(Screen[None]):
@@ -219,7 +232,7 @@ class ToolsDiagnosticsScreen(Screen[None]):
         verify_runner: Callable[[str, bool, bool], ToolRunResult] | None = None,
         verify_undo_runner: Callable[[str, bool], ToolRunResult] | None = None,
         maint_runner: Callable[[str, str, str, bool], ToolRunResult] | None = None,
-        merge_runner: Callable[[], None] | None = None,
+        merge_runner: Callable[[], bool | None] | None = None,
         manual_runner: Callable[[Sequence[str], Sequence[str]], bool | None] | None = None,
         open_auth_callback: Callable[[], None] | None = None,
         auto_run_doctor: bool = True,
@@ -579,15 +592,20 @@ class ToolsDiagnosticsScreen(Screen[None]):
         # The interactive merge needs the terminal: Textual stays suspended until it ends
         if tool_name == "merge" and apply:
             error_message: str | None = None
+            left = False
             with self._suspend_context():
                 try:
-                    self._merge_runner()
+                    left = bool(self._merge_runner())
                 except (OSError, ValueError, RuntimeError) as exc:
                     error_message = f"Merge failed: {exc}"
                 except Exception as exc:  # noqa: BLE001 - logged with its traceback by log_unexpected
                     error_message = log_unexpected("Merge", exc)
             if error_message is not None:
                 self._set_status("#td_maint_status", error_message, level="error")
+                return
+            if left:
+                self._set_status("#td_maint_status", "Left Merge Databases.")
+                self.query_one("#td_maint_output", Static).update("Left Merge Databases.")
                 return
             self._set_status("#td_maint_status", "Merge Databases completed.", level="ok")
             self.query_one("#td_maint_output", Static).update("Merge Databases completed.")
